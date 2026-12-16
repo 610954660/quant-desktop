@@ -1,14 +1,61 @@
 <script setup lang="ts">
-// 通用：主题、开机自启、数据源、快捷键。
-import { computed } from 'vue';
+// 通用：主题、字体大小、开机自启、数据源、快捷键。
+import { computed, ref, watch } from 'vue';
 import { NSwitch, NSelect } from 'naive-ui';
 import { CircleAlert, Monitor, Moon, Sun } from '@lucide/vue';
 import { useSettingsStore } from '@/stores/settings';
+import {
+  APP_FONT_SIZE_DEFAULT,
+  APP_FONT_SIZE_MAX,
+  APP_FONT_SIZE_MIN,
+  APP_FONT_SIZE_PRESETS,
+  clampAppFontSize,
+} from '@/utils/prefs';
 import SettingsRow from './SettingsRow.vue';
 import SegmentedControl from './SegmentedControl.vue';
 import HotkeyInput from './HotkeyInput.vue';
 
 const settings = useSettingsStore();
+
+// ── 主程序字体大小 ──
+type FontSizeMode = number | 'custom';
+
+function deriveFontSizeMode(n: number): FontSizeMode {
+  return APP_FONT_SIZE_PRESETS.includes(n) ? n : 'custom';
+}
+
+const fontSizeOptions = [
+  ...APP_FONT_SIZE_PRESETS.map((px) => ({ value: px, label: `${px}px` })),
+  { value: 'custom' as const, label: '自定义' },
+];
+
+const fontSizeMode = ref<FontSizeMode>(deriveFontSizeMode(settings.appFontSize));
+const customFontSizeText = ref(String(settings.appFontSize));
+
+watch(
+  () => settings.appFontSize,
+  (n) => {
+    fontSizeMode.value = deriveFontSizeMode(n);
+    customFontSizeText.value = String(n);
+  },
+);
+
+function onFontSizeModeChange(m: FontSizeMode) {
+  fontSizeMode.value = m;
+  if (m === 'custom') return;
+  void settings.setAppFontSize(m);
+}
+
+function commitCustomFontSize() {
+  const n = Number.parseInt(customFontSizeText.value, 10);
+  if (Number.isNaN(n)) {
+    customFontSizeText.value = String(settings.appFontSize);
+    return;
+  }
+  const clamped = clampAppFontSize(n);
+  customFontSizeText.value = String(clamped);
+  if (clamped !== settings.appFontSize) void settings.setAppFontSize(clamped);
+}
 
 // 三态。顺序把「跟随系统」放最前：它是默认值，也是多数人该选的那个 ——
 // 系统深色下选亮色，透明行情条上的股票名会落在深色桌面上看不清（见 issue #27）。
@@ -27,7 +74,7 @@ const dsOptions = computed(() =>
 
 <template>
   <section class="panel">
-    <p class="panel-hint">界面主题、全局快捷键、开机自启与行情数据来源。</p>
+    <p class="panel-hint">界面主题、字体大小、全局快捷键、开机自启与行情数据来源。</p>
 
     <div class="card">
       <div class="card-body">
@@ -43,6 +90,30 @@ const dsOptions = computed(() =>
             :options="themeOptions"
             label="主题"
             @update:model-value="settings.setThemeMode"
+          />
+        </SettingsRow>
+
+        <SettingsRow
+          title="主程序字体大小"
+          :description="`调整主窗口整体文字大小，可选 ${APP_FONT_SIZE_MIN}–${APP_FONT_SIZE_MAX}px（默认 ${APP_FONT_SIZE_DEFAULT}px）；行情条字体大小可在「行情条」分区独立调节`"
+        >
+          <SegmentedControl
+            :model-value="fontSizeMode"
+            :options="fontSizeOptions"
+            label="主程序字体大小"
+            @update:model-value="onFontSizeModeChange"
+          />
+          <input
+            v-if="fontSizeMode === 'custom'"
+            v-model="customFontSizeText"
+            class="num-input"
+            type="text"
+            inputmode="numeric"
+            maxlength="2"
+            aria-label="自定义主程序字体大小（像素）"
+            :placeholder="String(settings.appFontSize)"
+            @blur="commitCustomFontSize"
+            @keydown.enter="commitCustomFontSize"
           />
         </SettingsRow>
 

@@ -154,9 +154,9 @@
 
 /* ── 数字输入框 ── */
 .settings-page .num-input {
-  width: 68px;
-  height: 24px;
-  padding: 0 8px;
+  width: 4.25rem;
+  min-height: 1.5rem;
+  padding: 2px 8px;
   border: 1px solid var(--color-border-1);
   border-radius: var(--radius-sm);
   background: var(--color-surface-0);

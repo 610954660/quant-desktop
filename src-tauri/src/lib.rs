@@ -320,6 +320,19 @@ pub(crate) fn set_ticker_size(window: &tauri::WebviewWindow, width: u32, height:
     let _ = window.set_max_size(Some(size));
 }
 
+/// 按当前设置（`ticker_font_size`）推算行情条逻辑宽度。
+///
+/// 启动、显示与前端上报内容高度三处共用这一口径：窗口宽度始终与字号配平，
+/// 避免字号放大后文字被截断，也避免启动时先按 220px 建窗再横向跳变。
+pub(crate) fn saved_ticker_width(db: &Database) -> u32 {
+    db.get_setting(keys::TICKER_FONT_SIZE)
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse::<u32>().ok())
+        .map(crate::datasource::ticker_width_for_font_size)
+        .unwrap_or(crate::datasource::TICKER_WIDTH)
+}
+
 /// 行情条窗口的持久化高度（逻辑像素）。
 ///
 /// 行情条高度由前端按内容测量（见 `useTickerWindowHeight`），配置里的
@@ -332,7 +345,7 @@ fn saved_ticker_height(db: &Database) -> u32 {
         .ok()
         .flatten()
         .and_then(|v| v.parse::<u32>().ok())
-        .map(|h| h.clamp(24, 600))
+        .map(|h| h.clamp(crate::datasource::TICKER_HEIGHT_MIN, crate::datasource::TICKER_HEIGHT_MAX))
         .unwrap_or(crate::datasource::TICKER_HEIGHT)
 }
 
@@ -365,8 +378,9 @@ pub fn set_ticker_visible(
     // 先按上次内容高度设尺寸，再 show / 恢复位置：位置是按「最终高度」存下的，
     // 用配置里的 40px 建窗会让前端的长高补偿把窗口一路往上推（见
     // saved_ticker_height 的注释）。
+    let width = saved_ticker_width(db);
     let height = saved_ticker_height(db);
-    set_ticker_size(&window, crate::datasource::TICKER_WIDTH, height);
+    set_ticker_size(&window, width, height);
 
     window.show().map_err(|e| e.to_string())?;
     let _ = window.set_always_on_top(true);
@@ -375,7 +389,7 @@ pub fn set_ticker_visible(
 
     // 位置恢复与边界校验只有一个入口：显示器工作区并集钳制。
     // 负坐标扩展屏、任务栏与拔屏后的回退都在 window_bounds 里处理。
-    window_bounds::restore_ticker_position(&window, db, height);
+    window_bounds::restore_ticker_position(&window, db, width, height);
 
     let _ = db.set_setting(keys::TICKER_VISIBLE, "1");
     Ok(())
@@ -908,10 +922,11 @@ pub fn run() {
                 // outer 尺寸会多出一圈 inset）。尺寸与 min/max 提示一起在
                 // `set_ticker_size` 里落地 —— GTK 那个「旧 max 夹住新高度」的坑
                 // 由它「先清提示」解决，所以这里不再需要放开 resizable。
+                let initial_ticker_width = saved_ticker_width(&db);
                 let initial_ticker_height = saved_ticker_height(&db);
                 set_ticker_size(
                     &ticker,
-                    crate::datasource::TICKER_WIDTH,
+                    initial_ticker_width,
                     initial_ticker_height,
                 );
 
@@ -919,6 +934,7 @@ pub fn run() {
                 window_bounds::restore_ticker_position(
                     &ticker,
                     &db,
+                    initial_ticker_width,
                     initial_ticker_height,
                 );
 
@@ -1138,7 +1154,7 @@ mod tests {
         assert_eq!(saved_ticker_height(&db), 24, "过小夹到下限");
 
         db.set_setting(keys::TICKER_HEIGHT, "9999").unwrap();
-        assert_eq!(saved_ticker_height(&db), 600, "过大夹到上限");
+        assert_eq!(saved_ticker_height(&db), crate::datasource::TICKER_HEIGHT_MAX, "过大夹到上限");
 
         db.set_setting(keys::TICKER_HEIGHT, "not-a-number").unwrap();
         assert_eq!(
@@ -1149,6 +1165,37 @@ mod tests {
 
         db.set_setting(keys::TICKER_HEIGHT, "99").unwrap();
         assert_eq!(saved_ticker_height(&db), 99);
+
+        drop(db);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn saved_ticker_width_defaults_and_clamps() {
+        let dir = temp_path("ticker-width");
+        let db = Database::open(dir.clone()).unwrap();
+
+        assert_eq!(
+            saved_ticker_width(&db),
+            crate::datasource::TICKER_WIDTH,
+            "默认字号 11 对应默认宽度 220"
+        );
+
+        db.set_setting(keys::TICKER_FONT_SIZE, "16").unwrap();
+        assert_eq!(saved_ticker_width(&db), 320);
+
+        db.set_setting(keys::TICKER_FONT_SIZE, "3").unwrap();
+        assert_eq!(saved_ticker_width(&db), 180, "过小夹到下限");
+
+        db.set_setting(keys::TICKER_FONT_SIZE, "99").unwrap();
+        assert_eq!(saved_ticker_width(&db), 480, "过大夹到上限");
+
+        db.set_setting(keys::TICKER_FONT_SIZE, "oops").unwrap();
+        assert_eq!(
+            saved_ticker_width(&db),
+            crate::datasource::TICKER_WIDTH,
+            "坏值退回默认宽度"
+        );
 
         drop(db);
         std::fs::remove_dir_all(&dir).ok();

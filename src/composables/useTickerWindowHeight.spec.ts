@@ -20,10 +20,11 @@ import { invoke, type InvokeArgs } from '@tauri-apps/api/core';
 
 const mocks = vi.hoisted(() => {
   const state = {
-    // 物理像素。初始高度 50 = 40 逻辑 × 1.25 缩放；位置选一组
-    // 「屏幕高 1080、窗口贴底」的右下角坐标。
-    x: 1690,
+    // 物理像素。初始尺寸 275×50 = 220×40 逻辑 × 1.25 缩放；位置选一组
+    // 「屏幕 1920×1080、窗口贴右下角」的坐标。
+    x: 1645,
     y: 1030,
+    width: 275,
     height: 50,
     scale: 1.25,
   };
@@ -116,7 +117,7 @@ describe('useTickerWindowHeight', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getCurrentWindowThrows = false;
-    Object.assign(mocks.state, { x: 1690, y: 1030, height: 50, scale: 1.25 });
+    Object.assign(mocks.state, { x: 1645, y: 1030, width: 275, height: 50, scale: 1.25 });
     FakeResizeObserver.instances = [];
     rafQueue = [];
 
@@ -137,7 +138,10 @@ describe('useTickerWindowHeight', () => {
       }
       return undefined;
     });
-    mocks.api.outerSize.mockImplementation(async () => ({ width: 288, height: mocks.state.height }));
+    mocks.api.outerSize.mockImplementation(async () => ({
+      width: mocks.state.width,
+      height: mocks.state.height,
+    }));
     mocks.api.scaleFactor.mockImplementation(async () => mocks.state.scale);
     mocks.api.outerPosition.mockImplementation(async () => ({ x: mocks.state.x, y: mocks.state.y }));
     mocks.api.setPosition.mockImplementation(async (p: { x: number; y: number }) => {
@@ -198,7 +202,7 @@ describe('useTickerWindowHeight', () => {
 
     expect(sizeCalls()).toContainEqual({ height: 39 });
     expect(mocks.api.setPosition).toHaveBeenLastCalledWith(
-      expect.objectContaining({ x: 1690, y: 1031 })
+      expect.objectContaining({ x: 1645, y: 1031 })
     );
     expect(mocks.state.y + mocks.state.height).toBe(BOTTOM_EDGE);
 
@@ -245,6 +249,39 @@ describe('useTickerWindowHeight', () => {
     const moves = mocks.api.setPosition.mock.calls.map(([p]) => (p as { y: number }).y);
     // 没有串行化时两条链都会减一次 19，第二次会读到已被推走的 y 再减一次。
     expect(moves.filter((y) => y === 1031)).toHaveLength(1);
+    expect(mocks.state.y + mocks.state.height).toBe(BOTTOM_EDGE);
+  });
+
+  it('字号变化导致目标宽度变化时重新同步并锚定右下角', async () => {
+    const raw = { scrollHeight: 39 };
+    const content = ref(raw as unknown as HTMLElement);
+    const ready = ref(true);
+    const width = ref(220);
+
+    // 后端 set_ticker_size 同步更新物理宽高（模拟 Rust 读取 saved_ticker_width）
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === 'set_ticker_size') {
+        const height = (args as { height?: number })?.height ?? 0;
+        mocks.state.width = Math.round(width.value * mocks.state.scale);
+        mocks.state.height = Math.round(height * mocks.state.scale);
+      }
+      return undefined;
+    });
+
+    const rightEdge = mocks.state.x + mocks.state.width; // 1920
+    mountComposable(() => useTickerWindowHeight(content, { ready, width }));
+    await flushAsync();
+    expect(mocks.state.x + mocks.state.width).toBe(rightEdge);
+    expect(mocks.state.y + mocks.state.height).toBe(BOTTOM_EDGE);
+
+    // 放大字号：宽度 220 → 320 逻辑像素（275 → 400 物理），即使内容高度不变也要同步
+    width.value = 320;
+    await nextTick();
+    flushRaf();
+    await flushAsync();
+
+    expect(mocks.state.width).toBe(400);
+    expect(mocks.state.x + mocks.state.width).toBe(rightEdge);
     expect(mocks.state.y + mocks.state.height).toBe(BOTTOM_EDGE);
   });
 });

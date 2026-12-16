@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, computed, onErrorCaptured } from 'vue';
+import { onMounted, onUnmounted, ref, computed, watch, onErrorCaptured } from 'vue';
 import { NConfigProvider, darkTheme, lightTheme, NMessageProvider, type GlobalThemeOverrides } from 'naive-ui';
 import { useSettingsStore } from '@/stores/settings';
 import { useWatchlistStore } from '@/stores/watchlist';
 import { useQuoteStore } from '@/stores/quote';
 import { useUpdaterStore } from '@/stores/updater';
+import { appFontScale } from '@/utils/prefs';
 import AppLayout from '@/components/layout/AppLayout.vue';
 import UpdateDialog from '@/components/updater/UpdateDialog.vue';
 import { useUpdateCheck } from '@/composables/useUpdateCheck';
@@ -55,8 +56,22 @@ onErrorCaptured((err, instance, info) => {
  * （derive 出 hover/pressed），CSS 变量在它那里只是不透明字符串，塞进去算不出来。
  * 现有代码里的 primaryColor 已经是这个写法，保持一致。
  */
+// 主程序字体大小：通过根字号缩放全部 rem 令牌（variables.css 与 settings.css）。
+// 放在 App.vue 而不是 settings store 里 —— 行情条与主窗口共用同一个 store 模块，
+// 但两者的字号设置相互独立。
+watch(
+  () => settings.appFontSize,
+  (size) => {
+    const rootPx = +(16 * appFontScale(size)).toFixed(4);
+    document.documentElement.style.fontSize = `${rootPx}px`;
+  },
+  { immediate: true },
+);
+
 const themeOverrides = computed<GlobalThemeOverrides>(() => {
   const isDark = settings.theme === 'dark';
+  const scale = appFontScale(settings.appFontSize);
+  const scaledPx = (base: number) => `${Math.round(base * scale)}px`;
   const c = isDark
     ? {
         border0: '#1e293b',
@@ -106,6 +121,15 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => {
       textColor2: c.textPrimary,
       textColor3: c.textTertiary,
       hoverColor: c.accentDim,
+      // naive-ui 组件（NDataTable / NSelect / NDropdown / NInput 等）字号由 common 令牌派生，
+      // 不会跟随 html 根字号的 rem 缩放，必须在这里按同一倍率同步覆盖。
+      fontSize: scaledPx(14),
+      fontSizeMini: scaledPx(12),
+      fontSizeTiny: scaledPx(12),
+      fontSizeSmall: scaledPx(14),
+      fontSizeMedium: scaledPx(14),
+      fontSizeLarge: scaledPx(15),
+      fontSizeHuge: scaledPx(16),
     },
   };
 });

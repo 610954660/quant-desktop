@@ -209,9 +209,11 @@ K 线：蜡烛按 `compareRule: 'previous_close'`（红涨绿跌灰平），wick
 | `ticker_chart_mode` | `off` | 迷你分时线开关：`off`/`on`，默认关；旧值 `price`/`limit`/`both` 按开处理 |
 | `ticker_chart_style` | `axis` | `axis` 带 x 轴线与刻度 / `plain` 纯曲线；高度固定 30px，切换不跳 |
 | `ticker_keep_in_screen` | `1` | 行情条是否限制在显示器工作区内；关闭后允许拖出屏幕边缘（半隐藏/完全移出），位置照常记住。缺键按开处理 |
+| `ticker_font_size` | `11` | 行情条字体大小（逻辑 px，9–24，预设 11/13/15/18 + 自定义）；窗口宽度与迷你分时线按 `size / 11` 等比缩放 |
 | `watchlist_columns` | 全部 8 列 | JSON 数组，顺序即列顺序，不含 `ticker_enabled` |
 | `watchlist_default_sort` | `""` | JSON `{key, order}`，空 = 不自排 |
 | `color_scheme` | `cn` | `cn` 红涨绿跌 / `us` 反过来 |
+| `app_font_size` | `14` | 主程序字体大小（逻辑 px，12–20，预设 12/14/16/18 + 自定义）；只作用于主窗口（根字号 rem 缩放 + naive-ui 主题字号覆盖），不影响行情条 |
 | `boss_key` | `""` | 空 = 不注册任何全局热键 |
 
 键名一律从 `db::keys` 取：裸字符串拼错不会编译失败，只会让 `get_setting` 返回 `None`、调用方静默用兜底值，症状是「这个设置永远不生效」。
@@ -222,7 +224,7 @@ K 线：蜡烛按 `compareRule: 'previous_close'`（红涨绿跌灰平），wick
 
 以下测试把这张表和前端钉在一起：键名不可改（就是 wire format）、无重复键、`groups_migrated` 不是默认键、布尔只认 `"0"/"1"`、数字可解析。
 
-两个刻意不是设置的东西：市场概览的刷新间隔不可配（节奏全由 `market_clock` + 自适应状态机决定）；行情条宽度固定 220 逻辑像素（高度按内容测量）。宽度只有两个落点：`datasource::TICKER_WIDTH` 与 `tauri.conf.json`；改尺寸走 `set_ticker_size`，配平见 `datasource` 注释。
+两个刻意不是设置的东西：市场概览的刷新间隔不可配（节奏全由 `market_clock` + 自适应状态机决定）；行情条宽度不可单独自由拖拽（按 `ticker_font_size` 等比推算，默认 11px 对应 220 逻辑像素，高度按内容测量）。基准宽度落点在 `datasource::TICKER_WIDTH` 与 `tauri.conf.json`，运行时由 `saved_ticker_width` 经 `set_ticker_size` 统一落盘。
 
 ### 窗口位置
 

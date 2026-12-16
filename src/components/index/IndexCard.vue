@@ -51,10 +51,10 @@ const isUp = computed(() => props.index.change_pct >= 0);
   background: var(--color-surface-1);
   border: 1px solid var(--color-border-0);
   border-radius: var(--radius-md);
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   flex: 1;
   min-width: 0;
-  height: 68px;
+  min-height: 4.25rem;
   flex-shrink: 0;
   cursor: pointer;
   /* Only transition border/shadow on selection; background transitions on hover

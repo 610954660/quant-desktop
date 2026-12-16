@@ -44,11 +44,11 @@ const items = computed(() => [
   gap: 2px;
 }
 .summary-label {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-text-tertiary, #888);
 }
 .summary-value {
-  font-size: 13px;
+  font-size: var(--text-base);
   font-weight: 500;
   color: var(--color-text-primary, #e0e0e0);
 }
@@ -60,10 +60,10 @@ const items = computed(() => [
     gap: 6px 8px;
   }
   .summary-label {
-    font-size: 10px;
+    font-size: 0.625rem;
   }
   .summary-value {
-    font-size: 12px;
+    font-size: var(--text-sm);
   }
 }
 </style>

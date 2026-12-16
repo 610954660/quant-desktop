@@ -389,7 +389,7 @@ onUnmounted(() => {
 .sector-row {
   position: relative;
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto 104px;
+  grid-template-columns: 1rem minmax(0, 1fr) auto 6.5rem;
   align-items: center;
   gap: var(--space-3);
   padding: 4px 8px;
@@ -436,7 +436,7 @@ onUnmounted(() => {
 .sector-pct {
   position: relative;
   justify-self: end;
-  min-width: 56px;
+  min-width: 3.5rem;
   text-align: right;
   font-size: var(--text-xs);
   font-weight: var(--font-weight-semibold);

@@ -188,7 +188,7 @@ onMounted(async () => {
               class="qr-image"
               @error="onQrError"
             />
-            <p v-if="qrSrc === QRCODE_FALLBACK_URL" style="font-size: 10px; color: var(--color-text-tertiary); margin-top: 6px;">在线二维码加载失败，已显示本地版本</p>
+            <p v-if="qrSrc === QRCODE_FALLBACK_URL" style="font-size: 0.625rem; color: var(--color-text-tertiary); margin-top: 6px;">在线二维码加载失败，已显示本地版本</p>
           </template>
           <div v-else class="qr-placeholder">
             <svg viewBox="0 0 100 100" width="160" height="160" fill="none">
@@ -212,7 +212,7 @@ onMounted(async () => {
               <rect x="44" y="60" width="12" height="12" fill="currentColor"/>
               <rect x="60" y="60" width="12" height="12" fill="currentColor"/>
             </svg>
-            <p style="font-size: 10px; color: var(--color-text-tertiary); margin-top: 6px;">二维码加载失败，请稍后重试</p>
+            <p style="font-size: 0.625rem; color: var(--color-text-tertiary); margin-top: 6px;">二维码加载失败，请稍后重试</p>
           </div>
         </div>
       </NPopover>
@@ -226,8 +226,8 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  height: 28px;
-  padding: 0 var(--space-4);
+  min-height: 1.75rem;
+  padding: 2px var(--space-4);
   background: var(--color-surface-1);
   border-top: 1px solid var(--color-border-0);
   flex-shrink: 0;
@@ -406,7 +406,7 @@ onMounted(async () => {
   border-radius: var(--radius-sm);
   background: var(--color-accent);
   color: #fff;
-  font-size: 10px;
+  font-size: 0.625rem;
   font-family: var(--font-sans);
   font-weight: var(--font-weight-medium);
   cursor: pointer;

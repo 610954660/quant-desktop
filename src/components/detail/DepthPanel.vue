@@ -188,7 +188,7 @@ function barWidth(vol: number, max: number): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 22px;
+  min-height: 1.375rem;
   padding: 0 4px;
   font-size: var(--text-xs);
   font-family: var(--font-mono);
@@ -243,7 +243,7 @@ function barWidth(vol: number, max: number): string {
     margin-bottom: 1px;
   }
   .depth-row {
-    height: 20px;
+    min-height: 1.25rem;
   }
 }
 </style>

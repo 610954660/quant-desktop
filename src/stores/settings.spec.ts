@@ -248,6 +248,58 @@ describe('派生配置的解析与兜底', () => {
     });
   });
 
+  it('app_font_size 越界夹到 12–20，非法值退回默认 14', async () => {
+    expect((await load({})).appFontSize).toBe(14);
+    expect((await load({ app_font_size: '8' })).appFontSize).toBe(12);
+    expect((await load({ app_font_size: '99' })).appFontSize).toBe(20);
+    expect((await load({ app_font_size: '17' })).appFontSize).toBe(17);
+    expect((await load({ app_font_size: 'abc' })).appFontSize).toBe(14);
+  });
+
+  it('setAppFontSize 夹取后落库并更新派生值', async () => {
+    const store = await load({});
+    invokeMock.mockResolvedValueOnce(undefined);
+    emitMock.mockClear();
+
+    await store.setAppFontSize(25);
+
+    expect(invokeMock).toHaveBeenCalledWith('set_setting', {
+      key: 'app_font_size',
+      value: '20',
+    });
+    expect(store.appFontSize).toBe(20);
+    expect(emitMock).toHaveBeenCalledWith('settings-changed', {
+      key: 'app_font_size',
+      value: '20',
+    });
+  });
+
+  it('ticker_font_size 越界夹到 9–24，非法值退回默认 11', async () => {
+    expect((await load({})).tickerFontSize).toBe(11);
+    expect((await load({ ticker_font_size: '5' })).tickerFontSize).toBe(9);
+    expect((await load({ ticker_font_size: '99' })).tickerFontSize).toBe(24);
+    expect((await load({ ticker_font_size: '16' })).tickerFontSize).toBe(16);
+    expect((await load({ ticker_font_size: 'abc' })).tickerFontSize).toBe(11);
+  });
+
+  it('setTickerFontSize 夹取后落库并广播给行情条', async () => {
+    const store = await load({});
+    invokeMock.mockResolvedValueOnce(undefined);
+    emitMock.mockClear();
+
+    await store.setTickerFontSize(6);
+
+    expect(invokeMock).toHaveBeenCalledWith('set_setting', {
+      key: 'ticker_font_size',
+      value: '9',
+    });
+    expect(store.tickerFontSize).toBe(9);
+    expect(emitMock).toHaveBeenCalledWith('settings-changed', {
+      key: 'ticker_font_size',
+      value: '9',
+    });
+  });
+
   it('布尔型设置只认 "1"/"0"，缺键时取各自默认值', async () => {
     const store = await load({
       market_overview_visible: '0',

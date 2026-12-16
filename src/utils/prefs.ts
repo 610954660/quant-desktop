@@ -97,6 +97,54 @@ export function clampTickerRotate(n: number): number {
 }
 
 /**
+ * 主程序字体大小（逻辑 px）。
+ *
+ * 默认 14（对应 100% 缩放，与 naive-ui 默认正文与既有界面观感一致）；
+ * 范围 12–20（86%–143%），保证界面在放大后仍保持布局整洁。
+ */
+export const APP_FONT_SIZE_MIN = 12;
+export const APP_FONT_SIZE_MAX = 20;
+export const APP_FONT_SIZE_DEFAULT = 14;
+export const APP_FONT_SIZE_PRESETS: readonly number[] = [12, 14, 16, 18];
+
+export function clampAppFontSize(n: number): number {
+  if (!Number.isFinite(n)) return APP_FONT_SIZE_DEFAULT;
+  return Math.min(Math.max(Math.round(n), APP_FONT_SIZE_MIN), APP_FONT_SIZE_MAX);
+}
+
+/** 主程序字号相对默认 14px 的缩放倍率（14 → 1.0）。 */
+export function appFontScale(size: number): number {
+  return clampAppFontSize(size) / APP_FONT_SIZE_DEFAULT;
+}
+
+/**
+ * 行情条字体大小（逻辑 px）。
+ *
+ * 默认 11（与行情条既有 --text-xs 一致）；窗口宽度按字号等比缩放（220 × size / 11），
+ * 高度由 useTickerWindowHeight 实时测量。
+ */
+export const TICKER_FONT_SIZE_MIN = 9;
+export const TICKER_FONT_SIZE_MAX = 24;
+export const TICKER_FONT_SIZE_DEFAULT = 11;
+export const TICKER_FONT_SIZE_PRESETS: readonly number[] = [11, 13, 15, 18];
+export const TICKER_BASE_WIDTH = 220;
+
+export function clampTickerFontSize(n: number): number {
+  if (!Number.isFinite(n)) return TICKER_FONT_SIZE_DEFAULT;
+  return Math.min(Math.max(Math.round(n), TICKER_FONT_SIZE_MIN), TICKER_FONT_SIZE_MAX);
+}
+
+/** 行情条字号相对默认 11px 的缩放倍率（11 → 1.0）。 */
+export function tickerFontScale(size: number): number {
+  return clampTickerFontSize(size) / TICKER_FONT_SIZE_DEFAULT;
+}
+
+/** 行情条按字号推算的逻辑宽度，与 Rust `datasource::ticker_width_for_font_size` 同口径。 */
+export function tickerWidthForFontSize(size: number): number {
+  return Math.round(TICKER_BASE_WIDTH * tickerFontScale(size));
+}
+
+/**
  * 行情条迷你分时线开关，默认关。
  *
  * 落库值 `on` / `off`。缺失、空串与坏值都按关处理（首装默认）；早期版本存过的

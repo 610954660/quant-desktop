@@ -93,8 +93,8 @@ const activeSection = computed(
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: var(--header-height);
-  padding: 0 var(--space-4);
+  min-height: var(--header-height);
+  padding: 4px var(--space-4);
   flex-shrink: 0;
   background: var(--color-surface-1);
   border-bottom: 1px solid var(--color-border-0);
@@ -107,8 +107,8 @@ const activeSection = computed(
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 24px;
-  padding: 0 8px 0 6px;
+  min-height: 1.5rem;
+  padding: 2px 8px 2px 6px;
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -157,7 +157,8 @@ const activeSection = computed(
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  height: 40px;
+  min-height: 2.5rem;
+  padding: 4px 6px;
   min-width: 0;
   border: none;
   border-radius: var(--radius-sm);

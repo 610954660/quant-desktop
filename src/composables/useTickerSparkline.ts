@@ -369,7 +369,7 @@ export function useTickerSparkline(options: TickerSparklineOptions) {
     // 早盘只铺 09:30–11:30，11:30 后切全天（见 sparklineSpanMinutes）。
     const xSpan = sparklineSpanMinutes(displayBars);
     // 坐标只算一次：末端圆点直接复用最后一个点，别再对同一批数据重映射一遍。
-    const points = sparklineCanvasPoints(displayBars, range, cssWidth, xSpan);
+    const points = sparklineCanvasPoints(displayBars, range, cssWidth, xSpan, cssHeight);
     const dotPoint = points[points.length - 1];
     if (!palette) palette = readColors();
 
@@ -378,7 +378,7 @@ export function useTickerSparkline(options: TickerSparklineOptions) {
       {
         style: unref(options.style),
         // 昨收是猜出来的（新股首日）时给 null：那条线本身就没有意义。
-        baselineY: prevClose > 0 ? sparklineBaselineY() : null,
+        baselineY: prevClose > 0 ? sparklineBaselineY(cssHeight) : null,
         points,
         dot:
           prevClose > 0 && lastBar && dotPoint
@@ -477,6 +477,14 @@ export function useTickerSparkline(options: TickerSparklineOptions) {
     () => {
       // 配色令牌变了才需要重新解析 CSS 变量；清掉缓存后下一帧再读。
       palette = null;
+      void nextTick(() => scheduleDraw());
+    },
+  );
+
+  // canvas 尺寸随行情条字号缩放：等 DOM 样式落定后重绘，否则位图停在旧尺寸。
+  watch(
+    () => settings.tickerFontSize,
+    () => {
       void nextTick(() => scheduleDraw());
     },
   );

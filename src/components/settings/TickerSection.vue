@@ -1,10 +1,26 @@
 <script setup lang="ts">
-// 行情条：显示开关、透明背景、点击唤醒、单次轮播条数、轮播间隔、轮播范围。
+// 行情条：显示开关、透明背景、点击唤醒、字体大小、单次轮播条数、轮播间隔、轮播范围。
 import { computed, ref, watch } from 'vue';
 import { useSettingsStore } from '@/stores/settings';
 import { useWatchlistStore } from '@/stores/watchlist';
 import { formatCode } from '@/utils/format';
-import { clampTickerItems, clampTickerRotate, TICKER_ITEMS_MAX, TICKER_ITEMS_MIN, TICKER_ITEMS_PRESET_MAX, TICKER_ROTATE_MAX, TICKER_ROTATE_MIN, type TickerChartStyle } from '@/utils/prefs';
+import {
+  clampTickerFontSize,
+  clampTickerItems,
+  clampTickerRotate,
+  TICKER_FONT_SIZE_DEFAULT,
+  TICKER_FONT_SIZE_MAX,
+  TICKER_FONT_SIZE_MIN,
+  TICKER_FONT_SIZE_PRESETS,
+  TICKER_ITEMS_MAX,
+  TICKER_ITEMS_MIN,
+  TICKER_ITEMS_PRESET_MAX,
+  TICKER_ROTATE_MAX,
+  TICKER_ROTATE_MIN,
+  tickerFontScale,
+  tickerWidthForFontSize,
+  type TickerChartStyle,
+} from '@/utils/prefs';
 import SparklinePreview from './SparklinePreview.vue';
 import { moveByStep } from '@/utils/dragSort';
 import SettingsRow from './SettingsRow.vue';
@@ -185,6 +201,53 @@ function commitCustomRotate() {
   if (clamped !== settings.tickerRotateSeconds) void settings.setTickerRotateSeconds(clamped);
 }
 
+// ── 行情条字体大小 ──
+type TickerFontMode = number | 'custom';
+
+function deriveFontSizeMode(n: number): TickerFontMode {
+  return TICKER_FONT_SIZE_PRESETS.includes(n) ? n : 'custom';
+}
+
+const fontSizeOptions = [
+  ...TICKER_FONT_SIZE_PRESETS.map((px) => ({ value: px, label: `${px}px` })),
+  { value: 'custom' as const, label: '自定义' },
+];
+
+const fontSizeMode = ref<TickerFontMode>(deriveFontSizeMode(settings.tickerFontSize));
+const customFontSizeText = ref(String(settings.tickerFontSize));
+
+watch(
+  () => settings.tickerFontSize,
+  (n) => {
+    fontSizeMode.value = deriveFontSizeMode(n);
+    customFontSizeText.value = String(n);
+  },
+);
+
+function onFontSizeModeChange(m: TickerFontMode) {
+  fontSizeMode.value = m;
+  if (m === 'custom') return;
+  void settings.setTickerFontSize(m);
+}
+
+function commitCustomFontSize() {
+  const n = Number.parseInt(customFontSizeText.value, 10);
+  if (Number.isNaN(n)) {
+    customFontSizeText.value = String(settings.tickerFontSize);
+    return;
+  }
+  const clamped = clampTickerFontSize(n);
+  customFontSizeText.value = String(clamped);
+  if (clamped !== settings.tickerFontSize) void settings.setTickerFontSize(clamped);
+}
+
+const previewScale = computed(() => tickerFontScale(settings.tickerFontSize));
+const previewPillStyle = computed(() => ({
+  '--ticker-font': `${settings.tickerFontSize}px`,
+  '--ticker-scale': String(previewScale.value),
+  width: `${tickerWidthForFontSize(settings.tickerFontSize)}px`,
+}));
+
 /** 预览用的样例行。条数上限是 TICKER_ITEMS_MAX，所以这里必须有那么多条 ——
  *  数组短了第 5 行往后就是空白。 */
 const PREVIEW_ROWS = [
@@ -285,6 +348,30 @@ function rowTone(pct: string): 'up' | 'down' {
         </SettingsRow>
 
         <SettingsRow
+          title="字体大小"
+          :description="`调整行情条文字大小，可选 ${TICKER_FONT_SIZE_MIN}–${TICKER_FONT_SIZE_MAX}px（默认 ${TICKER_FONT_SIZE_DEFAULT}px）；窗口宽高与迷你分时线会随字号自动缩放`"
+        >
+          <SegmentedControl
+            :model-value="fontSizeMode"
+            :options="fontSizeOptions"
+            label="行情条字体大小"
+            @update:model-value="onFontSizeModeChange"
+          />
+          <input
+            v-if="fontSizeMode === 'custom'"
+            v-model="customFontSizeText"
+            class="num-input"
+            type="text"
+            inputmode="numeric"
+            maxlength="2"
+            aria-label="自定义行情条字体大小（像素）"
+            :placeholder="String(settings.tickerFontSize)"
+            @blur="commitCustomFontSize"
+            @keydown.enter="commitCustomFontSize"
+          />
+        </SettingsRow>
+
+        <SettingsRow
           title="轮播间隔"
           :description="`每批行情停留多久后切到下一批，可选 ${TICKER_ROTATE_MIN}–${TICKER_ROTATE_MAX} 秒；悬停时暂停`"
         >
@@ -337,7 +424,7 @@ function rowTone(pct: string): 'up' | 'down' {
            尤其透明模式下圆角与阴影必须一起去掉，否则会剩一圈脏边。 -->
       <div class="preview-wrap">
         <div class="preview" :class="{ transparent: settings.tickerTransparent }">
-          <div class="preview-pill" :class="{ bare: settings.tickerTransparent }">
+          <div class="preview-pill" :class="{ bare: settings.tickerTransparent }" :style="previewPillStyle">
             <div
               v-for="row in previewRows"
               :key="row.name"
@@ -357,6 +444,7 @@ function rowTone(pct: string): 'up' | 'down' {
                 v-if="settings.tickerChartEnabled"
                 :chart-style="settings.tickerChartStyle"
                 :rising="rowTone(row.pct) === 'up'"
+                :scale="previewScale"
               />
             </div>
           </div>
@@ -436,10 +524,11 @@ function rowTone(pct: string): 'up' | 'down' {
      overflow: hidden 裁掉；min-height + 上下内边距让棋盘格画布
      在药丸四周始终留一圈，条数多时按内容撑开 */
   min-height: 62px;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-0);
   border-radius: var(--radius-md);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
   background-color: var(--color-surface-2);
   background-image:
     linear-gradient(45deg, var(--color-surface-1) 25%, transparent 25%),
@@ -450,7 +539,8 @@ function rowTone(pct: string): 'up' | 'down' {
   background-position: 0 0, 0 7px, 7px -7px, -7px 0;
 }
 .preview-pill {
-  padding: 5px 10px;
+  flex-shrink: 0;
+  padding: var(--space-1) var(--space-2);
   border-radius: 7px;
   background: var(--color-surface-1);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
@@ -466,7 +556,7 @@ function rowTone(pct: string): 'up' | 'down' {
   align-items: center;
   gap: var(--space-1);
   line-height: 1.4;
-  font-size: var(--text-xs);
+  font-size: var(--ticker-font, 11px);
 }
 /*
   与行情条同一套排布规则：挂图时左列上下两行 + 右侧图，关掉图时退回一行三段。
@@ -509,11 +599,11 @@ function rowTone(pct: string): 'up' | 'down' {
   font-family: var(--font-mono);
 }
 .preview-pct {
-  width: 48px;
+  width: calc(48px * var(--ticker-scale, 1));
   text-align: right;
   font-family: var(--font-mono);
 }
-/* 与行情条的挂图态一致：价格 12px/600、涨跌收进同色胶囊 */
+/* 与行情条的挂图态一致：价格 12px/600、涨跌收进同色胶囊（按字号倍率缩放） */
 .preview-row.with-chart .preview-figures {
   width: 100%;
   align-items: center;
@@ -521,7 +611,7 @@ function rowTone(pct: string): 'up' | 'down' {
 }
 .preview-row.with-chart .preview-price {
   width: auto;
-  font-size: var(--text-sm);
+  font-size: calc(12px * var(--ticker-scale, 1));
   line-height: 1.3;
   font-weight: var(--font-weight-semibold);
 }
@@ -532,8 +622,8 @@ function rowTone(pct: string): 'up' | 'down' {
   justify-content: center;
   padding: 0 3px;
   border-radius: var(--radius-sm);
-  font-size: 10px;
-  line-height: 14px;
+  font-size: calc(10px * var(--ticker-scale, 1));
+  line-height: 1.4;
   font-weight: var(--font-weight-semibold);
   background: var(--color-up-bg);
 }

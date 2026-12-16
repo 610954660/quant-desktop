@@ -16,6 +16,7 @@ import {
   paintTickerSparkline,
   sparklineBaselineY,
   sparklineCanvasPoints,
+  sparklineMetrics,
   sparklinePoints,
   sparklineSpanMinutes,
   resolveSparklineRange,
@@ -225,6 +226,16 @@ describe('单元格几何', () => {
     // 顶到区间上沿 = 顶部留白 + 曲线区内边距（都取自常量，别写死数字）
     expect(points[0].y).toBeCloseTo(SPARKLINE_PAD_TOP + SPARKLINE_CURVE_PADDING_Y);
     expect(sparklineCanvasPoints([bar(100)], null, 88)).toEqual([]);
+  });
+
+  it('缩放高度时曲线区与 0% 基准线按比例放大', () => {
+    const scaledHeight = SPARKLINE_CANVAS_HEIGHT * 2;
+    const m = sparklineMetrics(scaledHeight);
+    expect(m.axisY).toBeCloseTo(SPARKLINE_AXIS_Y * 2);
+    expect(sparklineBaselineY(scaledHeight)).toBeCloseTo(sparklineBaselineY() * 2);
+    const range = { from: 90, to: 110 };
+    const atMid = sparklineCanvasPoints([bar(100, 10, 0)], range, 176, SESSION_MINUTES, scaledHeight)[0];
+    expect(atMid.y).toBeCloseTo(sparklineBaselineY(scaledHeight));
   });
 });
 

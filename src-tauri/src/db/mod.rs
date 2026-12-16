@@ -42,9 +42,13 @@ pub mod keys {
     /// 关闭后允许拖到屏幕外（例如只露出一半），位置照常落库；启动/显示时
     /// 也不再钳制存档。见 `crate::window_bounds`。
     pub const TICKER_KEEP_IN_SCREEN: &str = "ticker_keep_in_screen";
+    /// 行情条字体大小（逻辑 px，默认 11）。窗口宽度按字号等比缩放，高度由前端测量。
+    pub const TICKER_FONT_SIZE: &str = "ticker_font_size";
     pub const WATCHLIST_COLUMNS: &str = "watchlist_columns";
     pub const WATCHLIST_DEFAULT_SORT: &str = "watchlist_default_sort";
     pub const COLOR_SCHEME: &str = "color_scheme";
+    /// 主程序字体大小（逻辑 px，默认 14）。只作用于主窗口，不影响行情条。
+    pub const APP_FONT_SIZE: &str = "app_font_size";
     /// 老板键(全局快捷键,按下即隐藏主窗口)。空串表示不设 —— 见 `crate::hotkey`。
     pub const BOSS_KEY: &str = "boss_key";
 
@@ -387,10 +391,14 @@ impl Database {
         // 默认限制在屏幕内：这是 1.7.2 起的行为，也是「不会拖丢」的兜底。
         // 关闭后允许把行情条拖出工作区（半隐藏/完全移出），位置照常记住。
         (keys::TICKER_KEEP_IN_SCREEN, "1"),
+        // 行情条字体大小（逻辑 px）。默认 11 与既有 --text-xs 一致，前端 clamp 到 9–24。
+        (keys::TICKER_FONT_SIZE, "11"),
         // 自选列表
         (keys::WATCHLIST_COLUMNS, DEFAULT_WATCHLIST_COLUMNS_JSON),
         (keys::WATCHLIST_DEFAULT_SORT, ""),
         (keys::COLOR_SCHEME, "cn"),
+        // 通用。主程序字体大小（逻辑 px），默认 14（100% 缩放，与既有观感一致），前端 clamp 到 12–20。
+        (keys::APP_FONT_SIZE, "14"),
         // 通用。默认不占用任何全局热键:注册一个用户没要的组合键会去抢别的软件
         // 已经在用的键,而失败的提示用户根本看不到(设置页没开)。空串 = 不注册。
         (keys::BOSS_KEY, ""),
@@ -1920,9 +1928,11 @@ mod tests {
                 "ticker_chart_mode",
                 "ticker_chart_style",
                 "ticker_keep_in_screen",
+                "ticker_font_size",
                 "watchlist_columns",
                 "watchlist_default_sort",
                 "color_scheme",
+                "app_font_size",
                 "boss_key",
             ]
         );
@@ -1981,6 +1991,8 @@ mod tests {
             keys::SECTOR_TOP_N,
             keys::TICKER_ITEMS_PER_PAGE,
             keys::TICKER_ROTATE_SECONDS,
+            keys::TICKER_FONT_SIZE,
+            keys::APP_FONT_SIZE,
         ] {
             let v = Database::DEFAULT_SETTINGS
                 .iter()

@@ -166,13 +166,13 @@ const statCards = computed(() => [
 }
 
 .detail-name {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   color: var(--color-text-primary);
 }
 
 .detail-code {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--color-text-tertiary);
   font-family: var(--font-mono);
 }
@@ -181,7 +181,7 @@ const statCards = computed(() => [
   background: none;
   border: none;
   color: var(--color-text-tertiary);
-  font-size: 20px;
+  font-size: var(--text-xl);
   cursor: pointer;
   padding: 0 4px;
   line-height: 1;
@@ -223,12 +223,12 @@ const statCards = computed(() => [
 }
 
 .card-label {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: var(--color-text-tertiary);
 }
 
 .card-value {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

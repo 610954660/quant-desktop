@@ -41,11 +41,23 @@ pub fn set_ticker_visible(
 /// 成一组，中间被 WM 的手势插一步就可能把尺寸锁死在旧值上。实现单点在
 /// `crate::set_ticker_size`，与启动/显示路径共用一份。
 #[tauri::command]
-pub fn set_ticker_size(app: tauri::AppHandle, height: u32) -> Result<(), String> {
+pub fn set_ticker_size(
+    app: tauri::AppHandle,
+    db: State<'_, Arc<Database>>,
+    height: u32,
+) -> Result<(), String> {
     let window = app
         .get_webview_window("ticker")
         .ok_or_else(|| "Ticker window not found".to_string())?;
-    crate::set_ticker_size(&window, crate::datasource::TICKER_WIDTH, height.clamp(24, 600));
+    let width = crate::saved_ticker_width(&db);
+    crate::set_ticker_size(
+        &window,
+        width,
+        height.clamp(
+            crate::datasource::TICKER_HEIGHT_MIN,
+            crate::datasource::TICKER_HEIGHT_MAX,
+        ),
+    );
     Ok(())
 }
 

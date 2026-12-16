@@ -123,19 +123,19 @@ useEscapeKey(() => emit('close'));
   gap: 6px;
 }
 .detail-name {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   color: var(--color-text-primary);
 }
 .detail-code {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--color-text-tertiary);
 }
 .detail-close {
   background: none;
   border: none;
   color: var(--color-text-tertiary);
-  font-size: 20px;
+  font-size: var(--text-xl);
   cursor: pointer;
   padding: 0 4px;
   line-height: 1;

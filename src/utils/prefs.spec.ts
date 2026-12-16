@@ -6,10 +6,22 @@
 import { describe, it, expect } from 'vitest';
 import {
   ALL_COLUMNS,
+  APP_FONT_SIZE_DEFAULT,
+  APP_FONT_SIZE_MAX,
+  APP_FONT_SIZE_MIN,
+  APP_FONT_SIZE_PRESETS,
   REQUIRED_COLUMNS,
   SECTOR_TOP_N_PRESETS,
+  TICKER_BASE_WIDTH,
+  TICKER_FONT_SIZE_DEFAULT,
+  TICKER_FONT_SIZE_MAX,
+  TICKER_FONT_SIZE_MIN,
+  TICKER_FONT_SIZE_PRESETS,
   TICKER_ITEMS_MAX,
   TICKER_ITEMS_PRESET_MAX,
+  appFontScale,
+  clampAppFontSize,
+  clampTickerFontSize,
   clampTickerItems,
   clampTopN,
   nearestTopNPreset,
@@ -22,6 +34,8 @@ import {
   parseThemeMode,
   parseTickerChartEnabled,
   parseTickerChartStyle,
+  tickerFontScale,
+  tickerWidthForFontSize,
 } from './prefs';
 
 describe('parseJsonArray', () => {
@@ -132,6 +146,48 @@ describe('nearestTopNPreset', () => {
 describe('自定义档的存在前提', () => {
   it('行情条：预设上限严格小于夹取上限', () => {
     expect(TICKER_ITEMS_PRESET_MAX).toBeLessThan(TICKER_ITEMS_MAX);
+  });
+
+  it('字号设置：预设未穷尽合法范围，自定义档才有意义', () => {
+    const appRangeSize = APP_FONT_SIZE_MAX - APP_FONT_SIZE_MIN + 1;
+    expect(APP_FONT_SIZE_PRESETS.length).toBeLessThan(appRangeSize);
+    expect(APP_FONT_SIZE_PRESETS).toContain(APP_FONT_SIZE_DEFAULT);
+
+    const tickerRangeSize = TICKER_FONT_SIZE_MAX - TICKER_FONT_SIZE_MIN + 1;
+    expect(TICKER_FONT_SIZE_PRESETS.length).toBeLessThan(tickerRangeSize);
+    expect(TICKER_FONT_SIZE_PRESETS).toContain(TICKER_FONT_SIZE_DEFAULT);
+  });
+});
+
+describe('字号夹取与缩放换算', () => {
+  it('clampAppFontSize 夹到 12–20，非法值退回默认 14', () => {
+    expect(clampAppFontSize(8)).toBe(APP_FONT_SIZE_MIN);
+    expect(clampAppFontSize(14)).toBe(14);
+    expect(clampAppFontSize(16.6)).toBe(17);
+    expect(clampAppFontSize(30)).toBe(APP_FONT_SIZE_MAX);
+    expect(clampAppFontSize(Number.NaN)).toBe(APP_FONT_SIZE_DEFAULT);
+  });
+
+  it('appFontScale 在默认 14px 时恰好为 1', () => {
+    expect(appFontScale(APP_FONT_SIZE_DEFAULT)).toBe(1);
+    expect(appFontScale(18)).toBeCloseTo(18 / 14);
+  });
+
+  it('clampTickerFontSize 夹到 9–24，非法值退回默认 11', () => {
+    expect(clampTickerFontSize(5)).toBe(TICKER_FONT_SIZE_MIN);
+    expect(clampTickerFontSize(11)).toBe(11);
+    expect(clampTickerFontSize(15.4)).toBe(15);
+    expect(clampTickerFontSize(50)).toBe(TICKER_FONT_SIZE_MAX);
+    expect(clampTickerFontSize(Number.NaN)).toBe(TICKER_FONT_SIZE_DEFAULT);
+  });
+
+  it('tickerFontScale 与 tickerWidthForFontSize 在默认 11px 时保持 1x / 220px', () => {
+    expect(tickerFontScale(TICKER_FONT_SIZE_DEFAULT)).toBe(1);
+    expect(tickerWidthForFontSize(TICKER_FONT_SIZE_DEFAULT)).toBe(TICKER_BASE_WIDTH);
+    expect(tickerWidthForFontSize(9)).toBe(180);
+    expect(tickerWidthForFontSize(16)).toBe(320);
+    expect(tickerWidthForFontSize(24)).toBe(480);
+    expect(tickerWidthForFontSize(99)).toBe(480);
   });
 });
 

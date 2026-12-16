@@ -10,6 +10,7 @@ import { useSettingsStore } from '@/stores/settings';
 import { useTickerWindowHeight } from '@/composables/useTickerWindowHeight';
 import { formatPrice } from '@/utils/format';
 import { nextPageStart, windowItems } from '@/utils/paging';
+import { tickerFontScale, tickerWidthForFontSize } from '@/utils/prefs';
 import TickerSparkline from './TickerSparkline.vue';
 
 const quoteStore = useQuoteStore();
@@ -21,7 +22,9 @@ const settings = useSettingsStore();
 // 弹回（启动时 40→24→39 的跳变）；ready 之前 composable 不动窗口。
 const tickerContent = ref<HTMLElement | null>(null);
 const heightReady = ref(false);
-useTickerWindowHeight(tickerContent, { ready: heightReady });
+const tickerScale = computed(() => tickerFontScale(settings.tickerFontSize));
+const tickerWidth = computed(() => tickerWidthForFontSize(settings.tickerFontSize));
+useTickerWindowHeight(tickerContent, { ready: heightReady, width: tickerWidth });
 
 const paused = ref(false);
 const page = ref(0);
@@ -71,6 +74,17 @@ watch(
   () => settings.colorScheme,
   (v) => {
     settings.applyColorScheme(v);
+  },
+  { immediate: true },
+);
+
+// 行情条字体大小：按字号倍率调整本窗口的根字号，让全部 rem 令牌等比缩放。
+// 放在 TickerBar 而不是 settings store —— 主程序与行情条字号相互独立。
+watch(
+  () => settings.tickerFontSize,
+  (size) => {
+    const rootPx = +(16 * tickerFontScale(size)).toFixed(4);
+    document.documentElement.style.fontSize = `${rootPx}px`;
   },
   { immediate: true },
 );
@@ -432,6 +446,7 @@ async function handleClick(event: MouseEvent | KeyboardEvent) {
             :prev-close="item.prevClose"
             :price="item.price"
             :quote-time="item.quoteTime"
+            :scale="tickerScale"
           />
         </div>
       </template>
@@ -557,7 +572,7 @@ async function handleClick(event: MouseEvent | KeyboardEvent) {
   flex-shrink: 0;
   font-size: var(--text-xs);
   font-family: var(--font-mono);
-  width: 48px;
+  width: 3rem;
   text-align: right;
 }
 /*
@@ -583,8 +598,8 @@ async function handleClick(event: MouseEvent | KeyboardEvent) {
   justify-content: center;
   padding: 0 3px;
   border-radius: var(--radius-sm);
-  font-size: 10px;
-  line-height: 14px;
+  font-size: 0.625rem;
+  line-height: 1.4;
   font-weight: var(--font-weight-semibold);
 }
 .ticker-row.with-chart .ticker-change.up {
@@ -612,7 +627,7 @@ async function handleClick(event: MouseEvent | KeyboardEvent) {
 }
 .ticker-retry-hint {
   color: var(--color-warning);
-  font-size: 9px;
+  font-size: 0.5625rem;
   opacity: 0.7;
 }
 </style>

@@ -16,6 +16,10 @@ import {
   clampTopN,
   clampTickerItems,
   clampTickerRotate,
+  clampAppFontSize,
+  clampTickerFontSize,
+  APP_FONT_SIZE_DEFAULT,
+  TICKER_FONT_SIZE_DEFAULT,
   type ColumnKey,
   type DefaultSort,
   type ThemeMode,
@@ -29,6 +33,8 @@ const DEFAULTS = {
   sector_top_n: '5',
   ticker_items_per_page: '2',
   ticker_rotate_seconds: '3',
+  app_font_size: String(APP_FONT_SIZE_DEFAULT),
+  ticker_font_size: String(TICKER_FONT_SIZE_DEFAULT),
 } as const;
 
 /** 指数区默认勾选（与后端 `datasource::DEFAULT_INDEX_CODES` 一致）。
@@ -126,6 +132,22 @@ export const useSettingsStore = defineStore('settings', () => {
   /** 行情条迷你分时线的画法：带 x 轴线与刻度 / 只有虚线与曲线。 */
   const tickerChartStyle = computed<TickerChartStyle>(() =>
     parseTickerChartStyle(settings.value['ticker_chart_style']));
+
+  /** 行情条字体大小（逻辑 px，默认 11）。只作用于行情条窗口。 */
+  const tickerFontSize = computed(() =>
+    parseCount(
+      settings.value['ticker_font_size'] ?? DEFAULTS.ticker_font_size,
+      TICKER_FONT_SIZE_DEFAULT,
+      clampTickerFontSize,
+    ));
+
+  /** 主程序字体大小（逻辑 px，默认 14）。只作用于主窗口。 */
+  const appFontSize = computed(() =>
+    parseCount(
+      settings.value['app_font_size'] ?? DEFAULTS.app_font_size,
+      APP_FONT_SIZE_DEFAULT,
+      clampAppFontSize,
+    ));
 
   const watchlistColumns = computed<ColumnKey[]>(() =>
     parseColumns(settings.value['watchlist_columns']));
@@ -244,6 +266,14 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function setTickerChartStyle(style: TickerChartStyle) {
     await setSetting('ticker_chart_style', style);
+  }
+
+  async function setTickerFontSize(size: number) {
+    await setSetting('ticker_font_size', String(clampTickerFontSize(size)));
+  }
+
+  async function setAppFontSize(size: number) {
+    await setSetting('app_font_size', String(clampAppFontSize(size)));
   }
 
   async function setWatchlistColumns(cols: ColumnKey[]) {
@@ -393,7 +423,7 @@ export const useSettingsStore = defineStore('settings', () => {
     indexCodes, marketOverviewVisible, sectorTopN, tickerVisible, tickerTransparent,
     tickerClickWakes,
     tickerItemsPerPage, tickerChartEnabled, tickerChartStyle, watchlistColumns, watchlistDefaultSort,
-    tickerKeepInScreen, tickerRotateSeconds,
+    tickerKeepInScreen, tickerRotateSeconds, tickerFontSize, appFontSize,
     colorScheme, bossKey,
     // 动作
     fetchSettings, setSetting, switchDatasource, setThemeMode, toggleAutoLaunch,
@@ -401,7 +431,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setIndexCodes, setMarketOverviewVisible, setSectorTopN, setTickerVisible,
     setTickerTransparent, setTickerClickWakes, setTickerItemsPerPage, setTickerChartEnabled,
     setTickerRotateSeconds,
-    setTickerChartStyle, setTickerKeepInScreen,
+    setTickerChartStyle, setTickerKeepInScreen, setTickerFontSize, setAppFontSize,
     setWatchlistColumns,
     setWatchlistDefaultSort, setColorScheme, setBossKey,
   };

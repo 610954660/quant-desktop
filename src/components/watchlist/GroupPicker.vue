@@ -83,8 +83,8 @@ function toggle(id: number) {
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  height: 26px;
-  padding: 0 10px;
+  min-height: 1.625rem;
+  padding: 2px 10px;
   border: 1px solid var(--color-border-1);
   border-radius: var(--radius-full);
   background: transparent;
@@ -116,7 +116,7 @@ function toggle(id: number) {
 }
 .group-hint {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--color-text-tertiary);
 }

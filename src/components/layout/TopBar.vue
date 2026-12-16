@@ -47,8 +47,8 @@ function handleDsSelect(key: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: var(--header-height);
-  padding: 0 var(--space-4);
+  min-height: var(--header-height);
+  padding: 4px var(--space-4);
   background: var(--color-surface-1);
   border-bottom: 1px solid var(--color-border-0);
   flex-shrink: 0;
@@ -68,8 +68,8 @@ function handleDsSelect(key: string) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 20px;
-  padding: 0 var(--space-2);
+  min-height: 1.25rem;
+  padding: 2px var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--color-accent-dim);
   color: var(--color-accent);

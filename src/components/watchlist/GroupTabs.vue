@@ -567,8 +567,8 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 10px;
+  min-height: 1.875rem;
+  padding: 2px 10px;
   flex-shrink: 0;
   border: none;
   border-bottom: 2px solid transparent;
@@ -596,15 +596,15 @@ watch(
   outline-offset: -2px;
 }
 .group-tab .cnt {
-  min-width: 18px;
-  height: 15px;
+  min-width: 1.125rem;
+  min-height: 0.9375rem;
   padding: 0 5px;
   border-radius: var(--radius-full);
   background: var(--color-surface-2);
   color: var(--color-text-tertiary);
   font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 15px;
+  font-size: 0.625rem;
+  line-height: 1.5;
   text-align: center;
 }
 .group-tab.active .cnt {
@@ -633,8 +633,8 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 26px;
-  padding: 0 8px;
+  min-height: 1.625rem;
+  padding: 2px 8px;
   flex-shrink: 0;
   border: 1px dashed var(--color-border-1);
   border-radius: var(--radius-sm);
@@ -656,7 +656,7 @@ watch(
 
 .edit-error {
   margin: 2px 0 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-warning);
 }
 </style>

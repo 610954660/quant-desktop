@@ -117,7 +117,7 @@ function handleSelect(key: string) {
 }
 
 .more-caret {
-  font-size: 9px;
+  font-size: 0.5625rem;
   line-height: 1;
 }
 </style>

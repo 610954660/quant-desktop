@@ -209,7 +209,7 @@ defineEmits<{
   flex-shrink: 0;
 }
 .warning-text {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-warning);
 }
 .error-dismiss-btn {
@@ -217,7 +217,7 @@ defineEmits<{
   background: none;
   border: none;
   color: var(--color-warning);
-  font-size: 12px;
+  font-size: var(--text-sm);
   cursor: pointer;
   padding: 2px 4px;
   line-height: 1;

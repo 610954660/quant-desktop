@@ -116,6 +116,22 @@ pub const DEFAULT_INDEX_CODES: &[&str] = &[
 /// undersizes the window at DPI ≠ 100%.
 pub const TICKER_WIDTH: u32 = 220;
 pub const TICKER_HEIGHT: u32 = 40;
+pub const TICKER_HEIGHT_MIN: u32 = 24;
+pub const TICKER_HEIGHT_MAX: u32 = 1200;
+
+/// 行情条字体大小取值范围（逻辑 px），与前端 `utils/prefs.ts` 保持一致。
+pub const TICKER_FONT_SIZE_DEFAULT: u32 = 11;
+pub const TICKER_FONT_SIZE_MIN: u32 = 9;
+pub const TICKER_FONT_SIZE_MAX: u32 = 24;
+
+/// 按行情条字体大小推算窗口逻辑宽度。
+///
+/// 默认 11px 对应 220px（即每 1px 字号对应 20px 宽）；放大字号时窗口等比加宽，
+/// 避免价格/涨跌幅挤爆布局或把股票名截成两字。
+pub fn ticker_width_for_font_size(font_size: u32) -> u32 {
+    let clamped = font_size.clamp(TICKER_FONT_SIZE_MIN, TICKER_FONT_SIZE_MAX);
+    ((TICKER_WIDTH as f64) * (clamped as f64) / (TICKER_FONT_SIZE_DEFAULT as f64)).round() as u32
+}
 
 // ── Data Normalization ──
 
@@ -367,6 +383,16 @@ impl DataSourceManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ticker_width_scales_with_font_size_and_clamps() {
+        assert_eq!(ticker_width_for_font_size(TICKER_FONT_SIZE_DEFAULT), TICKER_WIDTH);
+        assert_eq!(ticker_width_for_font_size(1), 180);
+        assert_eq!(ticker_width_for_font_size(9), 180);
+        assert_eq!(ticker_width_for_font_size(16), 320);
+        assert_eq!(ticker_width_for_font_size(24), 480);
+        assert_eq!(ticker_width_for_font_size(99), 480);
+    }
 
     #[test]
     fn minute_span_maps_known_periods() {

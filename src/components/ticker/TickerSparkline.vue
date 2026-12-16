@@ -21,16 +21,21 @@ const props = defineProps<{
   price?: number | null;
   /** 报价时间（Unix 秒）：同一天的旧报价才允许接到今天的曲线上 */
   quoteTime?: number;
+  /** 缩放倍率（跟随行情条字号缩放，默认 1） */
+  scale?: number;
 }>();
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 
 // 尺寸写在 style 上而不是 scoped CSS 里：绘制坐标与它必须同一来源
 // （utils/tickerSparkline 的几何常量），写两处数字迟早会漂。
-const canvasStyle = computed(() => ({
-  width: `${SPARKLINE_CANVAS_WIDTH}px`,
-  height: `${SPARKLINE_CANVAS_HEIGHT}px`,
-}));
+const canvasStyle = computed(() => {
+  const s = props.scale ?? 1;
+  return {
+    width: `${Math.round(SPARKLINE_CANVAS_WIDTH * s)}px`,
+    height: `${Math.round(SPARKLINE_CANVAS_HEIGHT * s)}px`,
+  };
+});
 
 useTickerSparkline({
   canvas: canvasRef,

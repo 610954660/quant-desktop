@@ -177,6 +177,7 @@ fn resolve_restore_target(
 pub(crate) fn restore_ticker_position(
     window: &tauri::WebviewWindow,
     db: &Database,
+    logical_width: u32,
     logical_height: u32,
 ) {
     let saved = read_saved_position(db);
@@ -213,7 +214,7 @@ pub(crate) fn restore_ticker_position(
         })
         .unwrap_or_else(|| window.scale_factor().unwrap_or(1.0));
     let size = (
-        (crate::datasource::TICKER_WIDTH as f64 * scale).round().max(1.0) as u32,
+        (logical_width as f64 * scale).round().max(1.0) as u32,
         (logical_height as f64 * scale).round().max(1.0) as u32,
     );
 

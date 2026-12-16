@@ -9,7 +9,7 @@ import { useSettingsStore } from '@/stores/settings';
 import type { WatchItem } from '@/types';
 import { GripVertical, Inbox, Plus, Upload } from '@lucide/vue';
 import { formatPrice, formatVolume, formatCode, cnCategory, getQuotePrecision } from '@/utils/format';
-import { columnLabel, type ColumnKey, type DefaultSort } from '@/utils/prefs';
+import { appFontScale, columnLabel, type ColumnKey, type DefaultSort } from '@/utils/prefs';
 import { reorderByDragIds } from '@/utils/dragSort';
 import AddStockDialog from './AddStockDialog.vue';
 import ImportWatchlistDialog from './ImportWatchlistDialog.vue';
@@ -247,8 +247,12 @@ function rowClassName(row: WatchItem): string {
   return classes.join(' ');
 }
 
+const fontScale = computed(() => appFontScale(settings.appFontSize));
+const rowHeightPx = computed(() => Math.round(36 * fontScale.value));
+
 function buildColumn(key: ColumnKey): DataTableColumns<WatchItem>[number] {
-  const width = COLUMN_WIDTHS[key];
+  const widthScale = Math.max(1, fontScale.value);
+  const width = Math.round(COLUMN_WIDTHS[key] * widthScale);
   const title = columnLabel(key);
 
   switch (key) {
@@ -608,7 +612,7 @@ defineExpose({ clearSelection: () => { selectedRow.value = null; } });
       :single-line="true"
       size="small"
       :row-props="(row: WatchItem) => ({
-        style: 'height: 36px; cursor: pointer;',
+        style: `height: ${rowHeightPx}px; cursor: pointer;`,
         draggable: canDragRows,
         onMousedown: handleRowMouseDown,
         onDragstart: (e: DragEvent) => handleRowDragStart(e, row),
@@ -684,7 +688,7 @@ defineExpose({ clearSelection: () => { selectedRow.value = null; } });
   align-items: center;
   gap: 3px;
   padding: 0 10px;
-  height: 28px;
+  min-height: 1.75rem;
   border: 1px solid var(--color-border-1);
   border-radius: var(--radius-sm);
   background: transparent;
@@ -710,7 +714,7 @@ defineExpose({ clearSelection: () => { selectedRow.value = null; } });
   align-items: center;
   gap: 3px;
   padding: 0 12px;
-  height: 28px;
+  min-height: 1.75rem;
   border: none;
   border-radius: var(--radius-sm);
   background: var(--color-accent);

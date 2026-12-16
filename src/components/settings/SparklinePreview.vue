@@ -27,6 +27,8 @@ const props = defineProps<{
   chartStyle: TickerChartStyle;
   /** 这一行是涨还是跌：跌行把示意数据上下镜像，预览的曲线方向才与数字一致 */
   rising?: boolean;
+  /** 缩放倍率（跟随行情条字号缩放，默认 1） */
+  scale?: number;
 }>();
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
@@ -121,14 +123,14 @@ function paint() {
 
   const range = resolveSparklineRange(bars, PREV_CLOSE);
   const lastBar = bars[bars.length - 1];
-  const points = sparklineCanvasPoints(bars, range, width);
+  const points = sparklineCanvasPoints(bars, range, width, undefined, height);
   const dot = points[points.length - 1];
 
   paintTickerSparkline(
     ctx,
     {
       style: props.chartStyle,
-      baselineY: sparklineBaselineY(),
+      baselineY: sparklineBaselineY(height),
       points,
       dot: dot && lastBar ? { x: dot.x, y: dot.y, rising: lastBar.close >= PREV_CLOSE } : null,
       width,
@@ -167,6 +169,7 @@ watch(
   [
     () => props.chartStyle,
     () => props.rising,
+    () => props.scale,
     () => settings.theme,
     () => settings.colorScheme,
   ],
@@ -183,8 +186,8 @@ watch(
     ref="canvasRef"
     class="spark-preview"
     :style="{
-      width: `${SPARKLINE_CANVAS_WIDTH}px`,
-      height: `${SPARKLINE_CANVAS_HEIGHT}px`,
+      width: `${Math.round(SPARKLINE_CANVAS_WIDTH * (props.scale ?? 1))}px`,
+      height: `${Math.round(SPARKLINE_CANVAS_HEIGHT * (props.scale ?? 1))}px`,
     }"
     aria-hidden="true"
   ></canvas>

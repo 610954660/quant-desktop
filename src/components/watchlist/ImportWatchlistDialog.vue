@@ -340,12 +340,12 @@ function rowTitle(r: ImportRowResult): string {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 1.125rem;
+  height: 1.125rem;
   border-radius: var(--radius-full);
   background: var(--color-surface-2);
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-family: var(--font-mono);
 }
 
@@ -376,7 +376,7 @@ function rowTitle(r: ImportRowResult): string {
   border-radius: var(--radius-sm);
 }
 .template-hint {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-text-tertiary);
   line-height: 1.5;
 }
@@ -422,7 +422,7 @@ function rowTitle(r: ImportRowResult): string {
   white-space: nowrap;
 }
 .dropzone-sub {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-text-tertiary);
 }
 .file-input {
@@ -444,7 +444,7 @@ function rowTitle(r: ImportRowResult): string {
 }
 .template-path {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--color-text-tertiary);
   word-break: break-all;
@@ -507,7 +507,7 @@ function rowTitle(r: ImportRowResult): string {
   color: var(--color-text-tertiary);
 }
 .result-sub {
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--color-text-tertiary);
   word-break: break-all;
