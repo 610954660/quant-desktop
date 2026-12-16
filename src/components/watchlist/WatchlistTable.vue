@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, defineComponent, h, inject, onMounted, ref } from 'vue';
-import { NButton, NDataTable, NDropdown, useMessage } from 'naive-ui';
-import type { DataTableColumns, DropdownOption } from 'naive-ui';
+import { computed, defineAsyncComponent, defineComponent, h, inject, onMounted, ref, watch } from 'vue';
+import { NButton, NDataTable, NDropdown, NSwitch, useMessage } from 'naive-ui';
+import type { DataTableColumns, DataTableSortState, DropdownOption } from 'naive-ui';
 import { useWatchlistStore } from '@/stores/watchlist';
 import { useQuoteStore } from '@/stores/quote';
 import { useMarketStore } from '@/stores/market';
 import { useSettingsStore } from '@/stores/settings';
 import type { WatchItem } from '@/types';
-import { Inbox, Plus, Upload } from '@lucide/vue';
+import { GripVertical, Inbox, Plus, Upload } from '@lucide/vue';
 import { formatPrice, formatVolume, formatCode, cnCategory, getQuotePrecision } from '@/utils/format';
-import { columnLabel, type ColumnKey } from '@/utils/prefs';
+import { columnLabel, type ColumnKey, type DefaultSort } from '@/utils/prefs';
+import { reorderByDragIds } from '@/utils/dragSort';
 import AddStockDialog from './AddStockDialog.vue';
 import ImportWatchlistDialog from './ImportWatchlistDialog.vue';
 import DeleteStockDialog from './DeleteStockDialog.vue';
@@ -80,12 +81,170 @@ function coloredPct(row: WatchItem, text: string) {
 /** 可排序的数值列。排除 code/name —— 它们是字符串，做减法没有意义。 */
 type NumericColumnKey = 'price' | 'change_pct' | 'change' | 'volume' | 'turnover' | 'turnover_rate';
 
+const NUMERIC_COLUMNS: ReadonlySet<ColumnKey> = new Set([
+  'price',
+  'change_pct',
+  'change',
+  'volume',
+  'turnover',
+  'turnover_rate',
+]);
+
+function isNumericColumn(key: ColumnKey): key is NumericColumnKey {
+  return NUMERIC_COLUMNS.has(key);
+}
+
 function sorterOf(key: NumericColumnKey) {
   return (a: WatchItem, b: WatchItem) => {
     const qa = quoteStore.getQuote(a.code, a.market);
     const qb = quoteStore.getQuote(b.code, b.market);
     return (qa?.[key] ?? 0) - (qb?.[key] ?? 0);
   };
+}
+
+/**
+ * 当前生效的列头排序状态（受控）。
+ *
+ * 初始值取自设置里的 `watchlistDefaultSort`；用户点列头可临时切换。
+ * 拖动行排序或右键手动调整顺序时会清空列头排序，使新的手动顺序立刻生效，
+ * 不会被活跃的数值列排序再次拉回原位。
+ */
+const activeSort = ref<DefaultSort | null>(null);
+
+watch(
+  () => settings.watchlistDefaultSort,
+  (def) => {
+    activeSort.value = def && isNumericColumn(def.key) ? { ...def } : null;
+  },
+  { immediate: true },
+);
+
+function handleUpdateSorter(sorter: DataTableSortState | DataTableSortState[] | null) {
+  const state = Array.isArray(sorter) ? sorter[0] : sorter;
+  if (!state || !state.order) {
+    activeSort.value = null;
+    return;
+  }
+  const key = String(state.columnKey) as ColumnKey;
+  if (!isNumericColumn(key)) {
+    activeSort.value = null;
+    return;
+  }
+  activeSort.value = { key, order: state.order };
+}
+
+/** 与表格视觉顺序一致的行列表：未开列头排序时即组内顺序，开启时按同一比较器派生。 */
+const displayedItems = computed<WatchItem[]>(() => {
+  const sort = activeSort.value;
+  if (!sort || !isNumericColumn(sort.key)) return watchlist.visibleItems;
+  const cmp = sorterOf(sort.key);
+  const dir = sort.order === 'ascend' ? 1 : -1;
+  return [...watchlist.visibleItems].sort((a, b) => cmp(a, b) * dir);
+});
+
+// ── 拖拽排序 ──
+// 直接在自选行上启用 HTML5 拖拽，无需切换模式或额外按钮；松手即落库生效。
+// 用行 id 而非数组下标跟踪起止行，避免行情刷新或列排序期间出现下标错位。
+
+const dragRowId = ref<number | null>(null);
+const overRowId = ref<number | null>(null);
+const dropAfter = ref(false);
+/** 鼠标按下落在行内交互控件（如轮播开关）时阻止本次拖拽，防止手抖误拖。 */
+let pointerDownInControl = false;
+/** 标记刚发生过拖拽，避免部分 webview 在 dragend 后补发一次 click 误开详情面板。 */
+let didDrag = false;
+
+const canDragRows = computed(() => watchlist.visibleItems.length > 1);
+
+watch(
+  () => watchlist.activeGroupId,
+  () => {
+    handleRowDragEnd();
+  },
+);
+
+function handleRowMouseDown(e: MouseEvent) {
+  didDrag = false;
+  const target = e.target as HTMLElement | null;
+  pointerDownInControl = Boolean(target?.closest('.ticker-toggle-cell, .n-switch, button, input'));
+}
+
+function handleRowDragStart(e: DragEvent, row: WatchItem) {
+  if (!canDragRows.value || pointerDownInControl) {
+    e.preventDefault();
+    return;
+  }
+  didDrag = true;
+  dragRowId.value = row.id;
+  // 不设 dataTransfer 时部分 webview 不会启动拖拽
+  e.dataTransfer?.setData('text/plain', String(row.id));
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+}
+
+function handleRowDragOver(e: DragEvent, row: WatchItem) {
+  if (!canDragRows.value || dragRowId.value === null) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  if (row.id === dragRowId.value) {
+    overRowId.value = null;
+    return;
+  }
+  overRowId.value = row.id;
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  dropAfter.value = e.clientY > rect.top + rect.height / 2;
+}
+
+function handleRowDrop(e: DragEvent, row: WatchItem) {
+  e.preventDefault();
+  if (dragRowId.value === null) return;
+  const fromId = dragRowId.value;
+  const targetId = overRowId.value ?? row.id;
+  const after = dropAfter.value;
+  handleRowDragEnd();
+
+  const nextIds = reorderByDragIds(
+    displayedItems.value.map((i) => i.id),
+    fromId,
+    targetId,
+    after,
+  );
+  if (!nextIds) return;
+  activeSort.value = null;
+  void watchlist.reorderGroupMembers(nextIds);
+}
+
+function handleRowDragEnd() {
+  dragRowId.value = null;
+  overRowId.value = null;
+  dropAfter.value = false;
+  pointerDownInControl = false;
+  if (didDrag) {
+    setTimeout(() => {
+      didDrag = false;
+    }, 0);
+  }
+}
+
+function handleRowClick(row: WatchItem) {
+  if (didDrag) return;
+  if (selectedRow.value?.id === row.id) {
+    selectedRow.value = null;
+  } else {
+    indexDetailCoord?.clearIndexDetail();
+    // 详情面板要占竖向空间,先把同样吃高度的市场概览收起(已折叠时是 no-op)
+    market.setExpanded(false);
+    selectedRow.value = row;
+  }
+}
+
+function rowClassName(row: WatchItem): string {
+  const classes = ['watchlist-row'];
+  if (selectedRow.value?.id === row.id) classes.push('is-selected');
+  if (dragRowId.value === row.id) classes.push('is-dragging');
+  if (overRowId.value === row.id) {
+    classes.push(dropAfter.value ? 'drop-after' : 'drop-before');
+  }
+  return classes.join(' ');
 }
 
 function buildColumn(key: ColumnKey): DataTableColumns<WatchItem>[number] {
@@ -168,22 +327,70 @@ function buildColumn(key: ColumnKey): DataTableColumns<WatchItem>[number] {
 }
 
 /**
- * 列配置 + 默认排序一起决定表格形态。
+ * 列配置 + 受控排序一起决定表格形态。
  *
- * `defaultSortOrder` 是 naive-ui 的**非受控**初值：只在表格挂载时生效一次。
- * 这正好符合「默认排序」的语义（点列头临时改排，不该被设置覆盖），但代价是
- * 改完设置必须重新挂载表格才生效 —— AppLayout 用 v-if 切换设置页与看盘界面，
- * 返回时表格本来就会重建，所以这点自动成立。
+ * 首列是固定的拖拽手柄指示列（整行均可直接拖动，手柄仅作视觉提示），
+ * 尾列是固定的「轮播范围」开关列，与设置页「行情条 → 轮播范围」实时同步。
  */
 const columns = computed<DataTableColumns<WatchItem>>(() => {
-  const def = settings.watchlistDefaultSort;
-  return settings.watchlistColumns.map((key) => {
+  const sort = activeSort.value;
+  const dragHandleColumn: DataTableColumns<WatchItem>[number] = {
+    title: '',
+    key: '__drag_handle',
+    width: 32,
+    align: 'center',
+    className: 'drag-handle-col',
+    render: (row) => h(
+      'span',
+      {
+        class: ['row-drag-handle', { disabled: !canDragRows.value }],
+        title: canDragRows.value ? `拖动调整「${row.name}」排序` : undefined,
+        'aria-hidden': 'true',
+      },
+      [h(GripVertical, { size: 13 })],
+    ),
+  };
+
+  const dataColumns = settings.watchlistColumns.map((key) => {
     const col = buildColumn(key);
-    if (def && def.key === key) {
-      return { ...col, defaultSortOrder: def.order };
+    if (isNumericColumn(key)) {
+      return {
+        ...col,
+        sortOrder: sort && sort.key === key ? sort.order : (false as const),
+      };
     }
     return col;
   });
+
+  const tickerToggleColumn: DataTableColumns<WatchItem>[number] = {
+    title: () => h('span', { title: '控制该股票是否参与桌面行情条轮播' }, '轮播范围'),
+    key: 'ticker_enabled',
+    width: 88,
+    align: 'center',
+    render: (row) => h(
+      'div',
+      {
+        class: 'ticker-toggle-cell',
+        onClick: (e: MouseEvent) => e.stopPropagation(),
+        onMousedown: () => {
+          pointerDownInControl = true;
+        },
+      },
+      [
+        h(NSwitch, {
+          value: row.ticker_enabled,
+          size: 'small',
+          'aria-label': `${row.name} 参与行情条轮播`,
+          'onUpdate:value': (v: boolean) => {
+            // store 内部已乐观更新并在失败时从库重新同步，不会 reject。
+            void watchlist.setTickerEnabled(row.id, v);
+          },
+        }),
+      ],
+    ),
+  };
+
+  return [dragHandleColumn, ...dataColumns, tickerToggleColumn];
 });
 
 // ── 右键菜单 ──
@@ -327,9 +534,18 @@ async function handleCtxSelect(key: string) {
   }
 
   switch (key) {
-    case 'top': await watchlist.moveTop(item.id); break;
-    case 'up': await watchlist.moveUp(item.id); break;
-    case 'down': await watchlist.moveDown(item.id); break;
+    case 'top':
+      activeSort.value = null;
+      await watchlist.moveTop(item.id);
+      break;
+    case 'up':
+      activeSort.value = null;
+      await watchlist.moveUp(item.id);
+      break;
+    case 'down':
+      activeSort.value = null;
+      await watchlist.moveDown(item.id);
+      break;
     case 'remove':
       // 这一项只在「还有别的分组」时出现（见 isOnlyGroup），只是移除归属
       await watchlist.removeFromActiveGroup(item.id);
@@ -386,23 +602,23 @@ defineExpose({ clearSelection: () => { selectedRow.value = null; } });
       v-else
       :columns="columns"
       :data="watchlist.visibleItems"
+      :row-key="(row: WatchItem) => row.id"
+      :row-class-name="rowClassName"
       :bordered="false"
       :single-line="true"
       size="small"
       :row-props="(row: WatchItem) => ({
-        style: `height: 36px; cursor: pointer; ${selectedRow?.id === row.id ? 'background: var(--color-bg-elevated, rgba(255,255,255,0.04))' : ''}`,
+        style: 'height: 36px; cursor: pointer;',
+        draggable: canDragRows,
+        onMousedown: handleRowMouseDown,
+        onDragstart: (e: DragEvent) => handleRowDragStart(e, row),
+        onDragover: (e: DragEvent) => handleRowDragOver(e, row),
+        onDrop: (e: DragEvent) => handleRowDrop(e, row),
+        onDragend: handleRowDragEnd,
         onContextmenu: (e: MouseEvent) => handleContextMenu(e, row),
-        onClick: () => {
-          if (selectedRow?.id === row.id) {
-            selectedRow = null;
-          } else {
-            indexDetailCoord?.clearIndexDetail();
-            // 详情面板要占竖向空间,先把同样吃高度的市场概览收起(已折叠时是 no-op)
-            market.setExpanded(false);
-            selectedRow = row;
-          }
-        }
+        onClick: () => handleRowClick(row),
       })"
+      @update:sorter="handleUpdateSorter"
       flex-height
       class="watchlist-table"
     />
@@ -569,5 +785,49 @@ defineExpose({ clearSelection: () => { selectedRow.value = null; } });
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+:deep(.drag-handle-col) {
+  padding-left: 6px !important;
+  padding-right: 2px !important;
+}
+:deep(.row-drag-handle) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-tertiary);
+  opacity: 0.35;
+  cursor: grab;
+  transition: opacity var(--transition-fast), color var(--transition-fast);
+}
+:deep(.watchlist-row:hover .row-drag-handle:not(.disabled)) {
+  opacity: 0.85;
+  color: var(--color-text-secondary);
+}
+:deep(.row-drag-handle:active:not(.disabled)) {
+  cursor: grabbing;
+}
+:deep(.row-drag-handle.disabled) {
+  opacity: 0.15;
+  cursor: default;
+}
+:deep(.watchlist-row.is-selected > td) {
+  background: var(--color-bg-elevated, rgba(255, 255, 255, 0.04));
+}
+:deep(.watchlist-row.is-dragging > td) {
+  opacity: 0.4;
+}
+/* 落点指示用 inset 阴影画在每个单元格上：border 会改行高导致整表抖动，
+   而直接画在 tr 上在部分 webview 中会被 td 底色盖住。 */
+:deep(.watchlist-row.drop-before > td) {
+  box-shadow: inset 0 2px 0 var(--color-accent);
+}
+:deep(.watchlist-row.drop-after > td) {
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+:deep(.ticker-toggle-cell) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
 }
 </style>

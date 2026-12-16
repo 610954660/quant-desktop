@@ -45,3 +45,24 @@ export function moveByStep<T>(items: T[], index: number, direction: -1 | 1): T[]
   [next[index], next[target]] = [next[target], next[index]];
   return next;
 }
+
+/**
+ * 按唯一 id 计算拖拽落点后的新顺序；未发生有效位移或 id 缺失时返回 `null`。
+ *
+ * 表格行可能在拖拽期间发生数据刷新，用 id 而非下标定位源行与目标行更稳妥；
+ * 返回 `null` 时调用方据此跳过无意义的 IPC 写操作。
+ */
+export function reorderByDragIds<T>(
+  ids: readonly T[],
+  dragId: T,
+  overId: T,
+  after: boolean,
+): T[] | null {
+  if (dragId === overId) return null;
+  const from = ids.indexOf(dragId);
+  const over = ids.indexOf(overId);
+  if (from === -1 || over === -1) return null;
+  const to = computeDropTarget(from, over, after);
+  if (from === to) return null;
+  return moveItem([...ids], from, to);
+}

@@ -205,6 +205,29 @@ describe('IPC 参数拼写', () => {
     expect(invokeMock).toHaveBeenCalledWith('reorder_ticker', { ids: [3, 1, 2] });
   });
 
+  it('reorderGroupMembers 传 groupId + watchIds', async () => {
+    const store = await load(
+      snapshot(
+        [item(1, 'a'), item(2, 'b'), item(3, 'c')],
+        [group(1, '自选股', [1, 2, 3]), group(2, '科技', [2, 3])],
+      ),
+    );
+    store.activeGroupId = 2;
+    invokeMock.mockResolvedValueOnce(undefined);
+    invokeMock.mockResolvedValueOnce(
+      snapshot(
+        [item(1, 'a'), item(2, 'b'), item(3, 'c')],
+        [group(1, '自选股', [1, 2, 3]), group(2, '科技', [3, 2])],
+      ),
+    );
+
+    await store.reorderGroupMembers([3, 2]);
+    expect(invokeMock).toHaveBeenCalledWith('reorder_group_members', {
+      groupId: 2,
+      watchIds: [3, 2],
+    });
+  });
+
   it('deleteGroup 返回后端救回的孤儿数', async () => {
     const store = await load(
       snapshot([item(1, 'a')], [group(1, '自选股', [1]), group(2, '科技', [])]),

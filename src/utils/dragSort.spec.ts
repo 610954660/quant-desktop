@@ -4,7 +4,7 @@
 // 一步 —— 在界面上表现为「每次拖动都偏一格」，很容易被当成手感问题而不是 bug。
 // 下面把四种落点方向 × 源项在目标前后都钉住。
 import { describe, expect, it } from 'vitest';
-import { computeDropTarget, moveByStep, moveItem } from './dragSort';
+import { computeDropTarget, moveByStep, moveItem, reorderByDragIds } from './dragSort';
 
 /** 按 computeDropTarget 的结果真的搬一次，便于断言"用户看到的结果"。 */
 function applyDrag<T>(items: T[], from: number, over: number, after: boolean): T[] {
@@ -79,5 +79,31 @@ describe('moveByStep', () => {
     const original = [...ABC];
     moveByStep(original, 1, 1);
     expect(original).toEqual(ABC);
+  });
+});
+
+describe('reorderByDragIds', () => {
+  it('按 id 定位并计算拖拽后的新顺序', () => {
+    expect(reorderByDragIds([10, 20, 30], 30, 10, false)).toEqual([30, 10, 20]);
+    expect(reorderByDragIds([10, 20, 30], 10, 30, true)).toEqual([20, 30, 10]);
+    expect(reorderByDragIds([10, 20, 30], 10, 20, true)).toEqual([20, 10, 30]);
+  });
+
+  it('无有效位移、同 id 或缺失 id 时返回 null —— 调用方据此跳过 IPC', () => {
+    // 拖到自身
+    expect(reorderByDragIds([10, 20, 30], 20, 20, false)).toBeNull();
+    // 10 拖到 20 上半部分：本来就在 20 前面，不触发写操作
+    expect(reorderByDragIds([10, 20, 30], 10, 20, false)).toBeNull();
+    // 20 拖到 10 下半部分：本来就在 10 后面，不触发写操作
+    expect(reorderByDragIds([10, 20, 30], 20, 10, true)).toBeNull();
+    // id 不在当前列表
+    expect(reorderByDragIds([10, 20, 30], 99, 20, false)).toBeNull();
+    expect(reorderByDragIds([10, 20, 30], 10, 99, true)).toBeNull();
+  });
+
+  it('不修改入参数组', () => {
+    const ids = [10, 20, 30];
+    reorderByDragIds(ids, 30, 10, false);
+    expect(ids).toEqual([10, 20, 30]);
   });
 });
