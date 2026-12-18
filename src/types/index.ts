@@ -65,6 +65,10 @@ export interface WatchItem {
   ticker_enabled: boolean;
   /** 行情条轮播位次。与分组无关 —— 播报范围是跨分组的扁平列表。 */
   ticker_order: number;
+  /** 持仓成本价（元/股）。与 `shares` 成对出现，未设置持仓时为 null。 */
+  cost_price: number | null;
+  /** 持仓数（股）。与 `cost_price` 成对出现，未设置持仓时为 null。 */
+  shares: number | null;
 }
 
 export interface WatchGroup {

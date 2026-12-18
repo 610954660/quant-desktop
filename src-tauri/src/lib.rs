@@ -1001,6 +1001,7 @@ pub fn run() {
             commands::watchlist::set_watch_ticker_enabled,
             commands::watchlist::set_ticker_enabled_bulk,
             commands::watchlist::reorder_ticker,
+            commands::watchlist::set_watch_position,
             commands::watchlist::search_stocks,
             commands::import::import_watchlist,
             commands::import::save_import_template,

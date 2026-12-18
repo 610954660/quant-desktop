@@ -267,6 +267,26 @@ pub fn reorder_ticker(
     Ok(())
 }
 
+/// 设置或清除单只自选的持仓信息（成本价与持仓数）。
+/// 两者同时传入正值表示设置持仓，同时传 None 表示清除持仓。
+#[tauri::command]
+pub fn set_watch_position(
+    app_handle: tauri::AppHandle,
+    db: State<'_, Arc<Database>>,
+    id: i64,
+    cost_price: Option<f64>,
+    shares: Option<i64>,
+) -> Result<(), String> {
+    db.set_watch_position(id, cost_price, shares)
+        .map_err(|e| db_error("set_watch_position", e))?;
+    emit_or_warn(&app_handle, "watchlist-changed", ());
+    log::info!(
+        "[watchlist] set position for watch {}: cost_price={:?}, shares={:?}",
+        id, cost_price, shares
+    );
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn search_stocks(
     manager: State<'_, Arc<DataSourceManager>>,

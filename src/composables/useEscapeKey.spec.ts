@@ -49,9 +49,28 @@ describe('useEscapeKey', () => {
     await nextTick();
 
     app.unmount();
+    host.remove();
+    press('Escape');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('弹框或右键菜单打开时忽略 Esc，不连带关闭底层详情', async () => {
+    const handler = vi.fn();
+    const { app, host } = mountWithEscape(handler);
+    await nextTick();
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    document.body.appendChild(dialog);
+
     press('Escape');
     expect(handler).not.toHaveBeenCalled();
 
+    dialog.remove();
+    press('Escape');
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    app.unmount();
     host.remove();
   });
 });

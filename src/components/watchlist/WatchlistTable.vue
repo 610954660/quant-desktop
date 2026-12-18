@@ -1,19 +1,31 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, defineComponent, h, inject, onMounted, ref, watch } from 'vue';
 import { NButton, NDataTable, NDropdown, NSwitch, useMessage } from 'naive-ui';
-import type { DataTableColumns, DataTableSortState, DropdownOption } from 'naive-ui';
+import type { DataTableBaseColumn, DataTableColumns, DataTableSortState, DropdownOption } from 'naive-ui';
 import { useWatchlistStore } from '@/stores/watchlist';
 import { useQuoteStore } from '@/stores/quote';
 import { useMarketStore } from '@/stores/market';
 import { useSettingsStore } from '@/stores/settings';
 import type { WatchItem } from '@/types';
-import { GripVertical, Inbox, Plus, Upload } from '@lucide/vue';
+import { GripVertical, Inbox, Plus, Upload, Wallet } from '@lucide/vue';
 import { formatPrice, formatVolume, formatCode, cnCategory, getQuotePrecision } from '@/utils/format';
 import { appFontScale, columnLabel, type ColumnKey, type DefaultSort } from '@/utils/prefs';
+import {
+  calculatePositionMetrics,
+  compareNullableMetric,
+  formatCostPrice,
+  formatCurrency,
+  formatShares,
+  formatSignedCurrency,
+  formatSignedPct,
+  hasPosition,
+  type PnLDirection,
+} from '@/utils/position';
 import { reorderByDragIds } from '@/utils/dragSort';
 import AddStockDialog from './AddStockDialog.vue';
 import ImportWatchlistDialog from './ImportWatchlistDialog.vue';
 import DeleteStockDialog from './DeleteStockDialog.vue';
+import PositionDialog from './PositionDialog.vue';
 import GroupTabs from './GroupTabs.vue';
 import MarketTag from './MarketTag.vue';
 import DetailLoading from '@/components/detail/DetailLoading.vue';
@@ -49,12 +61,22 @@ const indexDetailCoord = inject<{
 
 onMounted(() => {
   indexDetailCoord?.registerClearStockFn?.(() => {
-    selectedRow.value = null;
+    selectedWatchId.value = null;
   });
   prefetchWhenIdle(loadStockDetail);
 });
 
-const selectedRow = ref<WatchItem | null>(null);
+/**
+ * 按自选 id 追踪当前展开详情的行，再从 store 派生实时对象。
+ * 这样修改持仓信息（或重拉自选快照）后，已打开的详情栏立即同步最新数据，
+ * 被删除的标的也会随之关闭，不会滞留旧快照。
+ */
+const selectedWatchId = ref<number | null>(null);
+const selectedRow = computed<WatchItem | null>(() =>
+  selectedWatchId.value === null
+    ? null
+    : (watchlist.itemsById.get(selectedWatchId.value) ?? null),
+);
 
 // ── 列定义 ──
 // 表格列按设置里的 key 顺序动态拼装。宽度写死而不是自适应：金融数据列需要
@@ -69,6 +91,11 @@ const COLUMN_WIDTHS: Record<ColumnKey, number> = {
   volume: 90,
   turnover: 100,
   turnover_rate: 80,
+  cost_price: 88,
+  shares: 88,
+  market_value: 112,
+  today_profit: 108,
+  holding_profit: 168,
 };
 
 /** 涨跌色列。统一走 .pct-col 的 up/down 类，配色方案切换时无需改这里。 */
@@ -78,8 +105,39 @@ function coloredPct(row: WatchItem, text: string) {
   return h('span', { class: `pct-col ${q.change_pct >= 0 ? 'up' : 'down'}` }, text);
 }
 
+function pnlColClass(dir: PnLDirection | null, extra = ''): string {
+  const base = extra ? `pct-col num-text ${extra}` : 'pct-col num-text';
+  if (dir === 'up') return `${base} up`;
+  if (dir === 'down') return `${base} down`;
+  return `${base} flat`;
+}
+
+function emptyCell() {
+  return h('span', { class: 'muted-cell' }, '--');
+}
+
+function positionMetricsOf(row: WatchItem) {
+  if (!hasPosition(row)) return null;
+  return calculatePositionMetrics(
+    row.cost_price,
+    row.shares,
+    quoteStore.getQuote(row.code, row.market),
+  );
+}
+
 /** 可排序的数值列。排除 code/name —— 它们是字符串，做减法没有意义。 */
-type NumericColumnKey = 'price' | 'change_pct' | 'change' | 'volume' | 'turnover' | 'turnover_rate';
+type NumericColumnKey =
+  | 'price'
+  | 'change_pct'
+  | 'change'
+  | 'volume'
+  | 'turnover'
+  | 'turnover_rate'
+  | 'cost_price'
+  | 'shares'
+  | 'market_value'
+  | 'today_profit'
+  | 'holding_profit';
 
 const NUMERIC_COLUMNS: ReadonlySet<ColumnKey> = new Set([
   'price',
@@ -88,18 +146,39 @@ const NUMERIC_COLUMNS: ReadonlySet<ColumnKey> = new Set([
   'volume',
   'turnover',
   'turnover_rate',
+  'cost_price',
+  'shares',
+  'market_value',
+  'today_profit',
+  'holding_profit',
 ]);
 
 function isNumericColumn(key: ColumnKey): key is NumericColumnKey {
   return NUMERIC_COLUMNS.has(key);
 }
 
-function sorterOf(key: NumericColumnKey) {
-  return (a: WatchItem, b: WatchItem) => {
-    const qa = quoteStore.getQuote(a.code, a.market);
-    const qb = quoteStore.getQuote(b.code, b.market);
-    return (qa?.[key] ?? 0) - (qb?.[key] ?? 0);
-  };
+function metricValueOf(row: WatchItem, key: NumericColumnKey): number | null {
+  switch (key) {
+    case 'cost_price':
+      return hasPosition(row) ? row.cost_price : null;
+    case 'shares':
+      return hasPosition(row) ? row.shares : null;
+    case 'market_value':
+      return positionMetricsOf(row)?.marketValue ?? null;
+    case 'today_profit':
+      return positionMetricsOf(row)?.todayProfit ?? null;
+    case 'holding_profit':
+      return positionMetricsOf(row)?.profit ?? null;
+    default: {
+      const q = quoteStore.getQuote(row.code, row.market);
+      return q?.[key] ?? null;
+    }
+  }
+}
+
+function sorterOf(key: NumericColumnKey, order: 'ascend' | 'descend' = 'ascend') {
+  return (a: WatchItem, b: WatchItem) =>
+    compareNullableMetric(metricValueOf(a, key), metricValueOf(b, key), order);
 }
 
 /**
@@ -137,7 +216,7 @@ function handleUpdateSorter(sorter: DataTableSortState | DataTableSortState[] | 
 const displayedItems = computed<WatchItem[]>(() => {
   const sort = activeSort.value;
   if (!sort || !isNumericColumn(sort.key)) return watchlist.visibleItems;
-  const cmp = sorterOf(sort.key);
+  const cmp = sorterOf(sort.key, sort.order);
   const dir = sort.order === 'ascend' ? 1 : -1;
   return [...watchlist.visibleItems].sort((a, b) => cmp(a, b) * dir);
 });
@@ -227,19 +306,19 @@ function handleRowDragEnd() {
 
 function handleRowClick(row: WatchItem) {
   if (didDrag) return;
-  if (selectedRow.value?.id === row.id) {
-    selectedRow.value = null;
+  if (selectedWatchId.value === row.id) {
+    selectedWatchId.value = null;
   } else {
     indexDetailCoord?.clearIndexDetail();
     // 详情面板要占竖向空间,先把同样吃高度的市场概览收起(已折叠时是 no-op)
     market.setExpanded(false);
-    selectedRow.value = row;
+    selectedWatchId.value = row.id;
   }
 }
 
 function rowClassName(row: WatchItem): string {
   const classes = ['watchlist-row'];
-  if (selectedRow.value?.id === row.id) classes.push('is-selected');
+  if (selectedWatchId.value === row.id) classes.push('is-selected');
   if (dragRowId.value === row.id) classes.push('is-dragging');
   if (overRowId.value === row.id) {
     classes.push(dropAfter.value ? 'drop-after' : 'drop-before');
@@ -250,7 +329,7 @@ function rowClassName(row: WatchItem): string {
 const fontScale = computed(() => appFontScale(settings.appFontSize));
 const rowHeightPx = computed(() => Math.round(36 * fontScale.value));
 
-function buildColumn(key: ColumnKey): DataTableColumns<WatchItem>[number] {
+function buildColumn(key: ColumnKey): DataTableBaseColumn<WatchItem> {
   const widthScale = Math.max(1, fontScale.value);
   const width = Math.round(COLUMN_WIDTHS[key] * widthScale);
   const title = columnLabel(key);
@@ -327,6 +406,62 @@ function buildColumn(key: ColumnKey): DataTableColumns<WatchItem>[number] {
           return h('span', `${q.turnover_rate.toFixed(2)}%`);
         },
       };
+    case 'cost_price':
+      return {
+        title, key, width,
+        render: (row) => {
+          if (!hasPosition(row)) return emptyCell();
+          return h('span', { class: 'num-text' }, formatCostPrice(row.code, row.cost_price));
+        },
+      };
+    case 'shares':
+      return {
+        title, key, width,
+        render: (row) => {
+          if (!hasPosition(row)) return emptyCell();
+          return h('span', { class: 'num-text' }, formatShares(row.shares));
+        },
+      };
+    case 'market_value':
+      return {
+        title, key, width,
+        render: (row) => {
+          const m = positionMetricsOf(row);
+          if (!m || m.marketValue === null) return emptyCell();
+          return h('span', { class: 'num-text' }, formatCurrency(m.marketValue));
+        },
+      };
+    case 'today_profit':
+      return {
+        title, key, width,
+        render: (row) => {
+          const m = positionMetricsOf(row);
+          if (!m || m.todayProfit === null) return emptyCell();
+          return h(
+            'span',
+            { class: pnlColClass(m.todayDirection) },
+            formatSignedCurrency(m.todayProfit),
+          );
+        },
+      };
+    case 'holding_profit':
+      return {
+        title, key, width,
+        render: (row) => {
+          const m = positionMetricsOf(row);
+          if (!m || m.profit === null) return emptyCell();
+          return h(
+            'span',
+            { class: pnlColClass(m.profitDirection, 'holding-profit-cell') },
+            [
+              h('span', formatSignedCurrency(m.profit)),
+              m.profitPct !== null
+                ? h('span', { class: 'holding-profit-pct' }, `(${formatSignedPct(m.profitPct)})`)
+                : null,
+            ],
+          );
+        },
+      };
   }
 }
 
@@ -358,9 +493,11 @@ const columns = computed<DataTableColumns<WatchItem>>(() => {
   const dataColumns = settings.watchlistColumns.map((key) => {
     const col = buildColumn(key);
     if (isNumericColumn(key)) {
+      const order = sort && sort.key === key ? sort.order : (false as const);
       return {
         ...col,
-        sortOrder: sort && sort.key === key ? sort.order : (false as const),
+        sorter: sorterOf(key, order || 'ascend'),
+        sortOrder: order,
       };
     }
     return col;
@@ -397,6 +534,11 @@ const columns = computed<DataTableColumns<WatchItem>>(() => {
   return [dragHandleColumn, ...dataColumns, tickerToggleColumn];
 });
 
+/** 所有启用列的总宽度。窄窗口或开启全部列时提供横向滚动，避免数值被挤压截断。 */
+const tableScrollX = computed(() =>
+  columns.value.reduce((sum, col) => sum + (typeof col.width === 'number' ? col.width : 0), 0),
+);
+
 // ── 右键菜单 ──
 
 const ctxX = ref(0);
@@ -408,7 +550,7 @@ function handleContextMenu(e: MouseEvent, row: WatchItem) {
   e.preventDefault();
   // 菜单大致尺寸，用来把位置夹进视口
   const menuW = 176;
-  const menuH = 230;
+  const menuH = 268;
   ctxX.value = Math.min(e.clientX, window.innerWidth - menuW);
   ctxY.value = Math.min(e.clientY, window.innerHeight - menuH);
   ctxItem.value = row;
@@ -441,6 +583,7 @@ const iconUp = () => h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fil
 const iconDown = () => h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 2, style: 'vertical-align:middle;margin-right:6px' }, [
   h('polyline', { points: '4 5 8 9 12 5' }),
 ]);
+const iconPosition = () => h(Wallet, { size: 14, style: 'vertical-align:middle;margin-right:6px' });
 const iconFolder = () => h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, style: 'vertical-align:middle;margin-right:6px' }, [
   h('rect', { x: 2, y: 3.5, width: 9, height: 9, rx: 1.5 }),
   h('path', { d: 'M13.5 5.5v6a2 2 0 0 1-2 2h-6' }),
@@ -482,6 +625,7 @@ const ctxOptions = computed<DropdownOption[]>(() => [
   { label: '上移', key: 'up', icon: iconUp, disabled: ctxIndex.value <= 0 },
   { label: '下移', key: 'down', icon: iconDown, disabled: ctxIndex.value >= watchlist.visibleItems.length - 1 },
   { type: 'divider', key: 'd1' },
+  { label: '设置持仓信息', key: 'position', icon: iconPosition },
   { label: '添加到分组', key: 'groups', icon: iconFolder, children: groupOptions.value },
   { type: 'divider', key: 'd2' },
   // 只剩一个分组时「从本组移除」就是删除，不重复列出（见 isOnlyGroup 注释）
@@ -513,6 +657,18 @@ function toggleMembership(groupId: number, checked: boolean) {
  * 「删除自选」删的是股票池里的整条记录，不只是当前分组里的那一行。
  */
 const pendingDelete = ref<WatchItem | null>(null);
+
+/** 正在设置持仓信息的自选 id；null 表示持仓弹框关闭。 */
+const positionWatchId = ref<number | null>(null);
+const positionItem = computed<WatchItem | null>(() =>
+  positionWatchId.value === null
+    ? null
+    : (watchlist.itemsById.get(positionWatchId.value) ?? null),
+);
+
+function openPositionDialog(item: WatchItem) {
+  positionWatchId.value = item.id;
+}
 
 /** 待删自选当前所属的分组，确认框用它说明会从哪些分组里消失。 */
 const pendingGroups = computed(() =>
@@ -550,6 +706,9 @@ async function handleCtxSelect(key: string) {
       activeSort.value = null;
       await watchlist.moveDown(item.id);
       break;
+    case 'position':
+      openPositionDialog(item);
+      break;
     case 'remove':
       // 这一项只在「还有别的分组」时出现（见 isOnlyGroup），只是移除归属
       await watchlist.removeFromActiveGroup(item.id);
@@ -562,7 +721,7 @@ async function handleCtxSelect(key: string) {
 
 const emptyGroupName = computed(() => watchlist.groupName(watchlist.activeGroupId));
 
-defineExpose({ clearSelection: () => { selectedRow.value = null; } });
+defineExpose({ clearSelection: () => { selectedWatchId.value = null; } });
 </script>
 
 <template>
@@ -606,6 +765,7 @@ defineExpose({ clearSelection: () => { selectedRow.value = null; } });
       v-else
       :columns="columns"
       :data="watchlist.visibleItems"
+      :scroll-x="tableScrollX"
       :row-key="(row: WatchItem) => row.id"
       :row-class-name="rowClassName"
       :bordered="false"
@@ -630,11 +790,16 @@ defineExpose({ clearSelection: () => { selectedRow.value = null; } });
     <StockDetail
       v-if="selectedRow"
       :item="selectedRow"
-      @close="selectedRow = null"
+      @close="selectedWatchId = null"
+      @edit-position="openPositionDialog"
     />
 
     <AddStockDialog v-model:show="showAddDialog" />
     <ImportWatchlistDialog v-model:show="showImportDialog" />
+    <PositionDialog
+      :item="positionItem"
+      @close="positionWatchId = null"
+    />
     <DeleteStockDialog
       :stock-name="pendingDelete?.name ?? null"
       :groups="pendingGroups"
@@ -773,6 +938,26 @@ defineExpose({ clearSelection: () => { selectedRow.value = null; } });
 :deep(.pct-col) { font-weight: 500; }
 :deep(.pct-col.up) { color: var(--color-up); }
 :deep(.pct-col.down) { color: var(--color-down); }
+:deep(.pct-col.flat) { color: var(--color-text-secondary); }
+:deep(.num-text) {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:deep(.muted-cell) {
+  color: var(--color-text-tertiary);
+}
+:deep(.holding-profit-cell) {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+:deep(.holding-profit-pct) {
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-normal);
+  opacity: 0.85;
+}
 /* 列渲染内容由 NDataTable 挂载，scoped 样式需用 :deep() 才能生效 */
 :deep(.code-text) {
   font-family: var(--font-mono);

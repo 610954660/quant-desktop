@@ -81,12 +81,21 @@ describe('parseColumns', () => {
   it('必选列是代码与名称', () => {
     expect(REQUIRED_COLUMNS).toEqual(['code', 'name']);
   });
+
+  it('支持持仓相关列并保留用户自定义排序', () => {
+    const parsed = parseColumns('["code","name","holding_profit","today_profit","cost_price","shares","market_value"]');
+    expect(parsed).toEqual(['code', 'name', 'holding_profit', 'today_profit', 'cost_price', 'shares', 'market_value']);
+  });
 });
 
 describe('parseDefaultSort', () => {
-  it('解析合法配置', () => {
+  it('解析合法配置（含持仓收益列）', () => {
     expect(parseDefaultSort('{"key":"change_pct","order":"ascend"}'))
       .toEqual({ key: 'change_pct', order: 'ascend' });
+    expect(parseDefaultSort('{"key":"holding_profit","order":"descend"}'))
+      .toEqual({ key: 'holding_profit', order: 'descend' });
+    expect(parseDefaultSort('{"key":"today_profit","order":"ascend"}'))
+      .toEqual({ key: 'today_profit', order: 'ascend' });
   });
 
   it('空串 / 非法 JSON / 未知列都表示「不排序」', () => {

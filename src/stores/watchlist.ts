@@ -246,6 +246,21 @@ export const useWatchlistStore = defineStore('watchlist', () => {
     }
   }
 
+  /**
+   * 设置或清除单只自选的持仓信息（成本价与持仓数）。
+   *
+   * 不写入全局 `error`：持仓在弹框里编辑，单次校验或保存失败由弹框就地提示，
+   * 不应该把背后的整张自选表替换成错误页。
+   */
+  async function setPosition(
+    id: number,
+    costPrice: number | null,
+    shares: number | null,
+  ) {
+    await invoke('set_watch_position', { id, costPrice, shares });
+    await fetchWatchlist();
+  }
+
   return {
     items, groups, defaultGroupId, activeGroupId, loading, error,
     itemsById, activeGroup, visibleItems, tickerItems,
@@ -254,6 +269,6 @@ export const useWatchlistStore = defineStore('watchlist', () => {
     addStock, removeStock, removeFromActiveGroup, setWatchGroups,
     moveTop, moveUp, moveDown, reorderGroupMembers,
     addGroup, renameGroup, deleteGroup, reorderGroups,
-    setTickerEnabled, setTickerEnabledBulk, reorderTicker,
+    setTickerEnabled, setTickerEnabledBulk, reorderTicker, setPosition,
   };
 });

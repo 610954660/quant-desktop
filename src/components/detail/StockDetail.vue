@@ -4,7 +4,17 @@ import type { WatchItem, PeriodType, SubIndicatorType, MainOverlayType } from '@
 import { useQuoteStore } from '@/stores/quote';
 import { useMinuteKUnavailable } from '@/composables/minutePeriod';
 import { useEscapeKey } from '@/composables/useEscapeKey';
+import { Pencil } from '@lucide/vue';
 import { formatCode, cnCategory } from '@/utils/format';
+import {
+  calculatePositionMetrics,
+  formatCostPrice,
+  formatCurrency,
+  formatShares,
+  formatSignedCurrency,
+  formatSignedPct,
+  type PnLDirection,
+} from '@/utils/position';
 import MarketTag from '@/components/watchlist/MarketTag.vue';
 import StockSummary from './StockSummary.vue';
 import DepthPanel from './DepthPanel.vue';
@@ -20,10 +30,22 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  editPosition: [item: WatchItem];
 }>();
 
 const quoteStore = useQuoteStore();
 const quote = computed(() => quoteStore.getQuote(props.item.code, props.item.market));
+
+/** 当前标的有持仓信息时派生实时收益指标，用于个股信息栏展示。 */
+const position = computed(() =>
+  calculatePositionMetrics(props.item.cost_price, props.item.shares, quote.value),
+);
+
+function pnlClass(dir: PnLDirection | null): string {
+  if (dir === 'up') return 'is-up';
+  if (dir === 'down') return 'is-down';
+  return 'is-flat';
+}
 
 const activePeriod = ref<PeriodType>('minute');
 const activeSubIndicator = ref<SubIndicatorType>('VOL');
@@ -39,12 +61,51 @@ useEscapeKey(() => emit('close'));
 <template>
   <div class="stock-detail">
     <div class="detail-header">
-      <div class="detail-title">
-        <span class="detail-name-cell">
-          <MarketTag :code="item.code" :category="cnCategory(item.code)" />
-          <span class="detail-name">{{ item.name }}</span>
-        </span>
-        <span class="detail-code">{{ formatCode(item.code) }}</span>
+      <div class="detail-header-main">
+        <div class="detail-title">
+          <span class="detail-name-cell">
+            <MarketTag :code="item.code" :category="cnCategory(item.code)" />
+            <span class="detail-name">{{ item.name }}</span>
+          </span>
+          <span class="detail-code">{{ formatCode(item.code) }}</span>
+        </div>
+
+        <button
+          v-if="position"
+          type="button"
+          class="detail-position"
+          title="点击修改持仓信息"
+          aria-label="当前持仓收益，点击修改持仓信息"
+          @click="emit('editPosition', item)"
+        >
+          <span class="pos-metric">
+            <span class="pos-label">持仓</span>
+            <span class="pos-val tabular-nums">{{ formatShares(position.shares) }}</span>
+          </span>
+          <span class="pos-metric">
+            <span class="pos-label">成本</span>
+            <span class="pos-val tabular-nums">{{ formatCostPrice(item.code, position.costPrice) }}</span>
+          </span>
+          <span class="pos-metric">
+            <span class="pos-label">市值</span>
+            <span class="pos-val tabular-nums">{{ formatCurrency(position.marketValue) }}</span>
+          </span>
+          <span class="pos-metric">
+            <span class="pos-label">当日</span>
+            <span
+              class="pos-val tabular-nums"
+              :class="pnlClass(position.todayDirection)"
+            >{{ formatSignedCurrency(position.todayProfit) }}</span>
+          </span>
+          <span class="pos-pnl-badge" :class="pnlClass(position.profitDirection)">
+            <span class="pos-pnl-label">盈亏</span>
+            <span class="pos-pnl-amount tabular-nums">{{ formatSignedCurrency(position.profit) }}</span>
+            <span v-if="position.profitPct !== null" class="pos-pnl-pct tabular-nums">
+              ({{ formatSignedPct(position.profitPct) }})
+            </span>
+          </span>
+          <Pencil :size="12" class="pos-edit-icon" aria-hidden="true" />
+        </button>
       </div>
       <button class="detail-close" @click="emit('close')" aria-label="关闭详情">&times;</button>
     </div>
@@ -106,14 +167,110 @@ useEscapeKey(() => emit('close'));
 .detail-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 12px;
   flex-shrink: 0;
   margin-bottom: 10px;
+}
+.detail-header-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  flex: 1;
+  min-width: 0;
 }
 .detail-title {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+/* 个股持仓收益条：放在信息栏右侧，与市场概览顶栏保持同一横向指标语法，
+   不占用左侧五档盘口与右侧图表的竖向高度。 */
+.detail-position {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-border-0);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+.detail-position:hover {
+  border-color: var(--color-border-1);
+}
+.detail-position:hover .pos-edit-icon {
+  color: var(--color-accent);
+  opacity: 1;
+}
+.detail-position:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+.pos-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+.pos-label {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+.pos-val {
+  font-size: var(--text-sm);
+  font-family: var(--font-mono);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+}
+.pos-val.is-up { color: var(--color-up); }
+.pos-val.is-down { color: var(--color-down); }
+.pos-val.is-flat { color: var(--color-text-secondary); }
+.pos-pnl-badge {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  font-weight: var(--font-weight-semibold);
+}
+.pos-pnl-badge.is-up {
+  background: var(--color-up-bg);
+  color: var(--color-up);
+}
+.pos-pnl-badge.is-down {
+  background: var(--color-down-bg);
+  color: var(--color-down);
+}
+.pos-pnl-badge.is-flat {
+  background: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+}
+.pos-pnl-label {
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  opacity: 0.85;
+}
+.pos-pnl-amount {
+  font-size: var(--text-sm);
+  font-family: var(--font-mono);
+}
+.pos-pnl-pct {
+  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+}
+.pos-edit-icon {
+  flex-shrink: 0;
+  color: var(--color-text-tertiary);
+  opacity: 0.55;
+  transition: color var(--transition-fast), opacity var(--transition-fast);
 }
 /* 标签 + 名称作为一组，间距与自选表名称列一致 —— 详情页与列表读的是同一个东西，
    两处间距不同会显得名称与代码的疏密关系不一致 */
@@ -187,6 +344,10 @@ useEscapeKey(() => emit('close'));
   }
   .detail-header {
     margin-bottom: 6px;
+  }
+  .detail-position {
+    padding: 2px 6px;
+    gap: 3px 10px;
   }
   .detail-content {
     gap: 12px;

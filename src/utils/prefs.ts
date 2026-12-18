@@ -16,6 +16,11 @@ export const ALL_COLUMNS = [
   { key: 'volume', label: '成交量' },
   { key: 'turnover', label: '成交额' },
   { key: 'turnover_rate', label: '换手率' },
+  { key: 'cost_price', label: '成本价' },
+  { key: 'shares', label: '持仓数' },
+  { key: 'market_value', label: '持仓市值' },
+  { key: 'today_profit', label: '当日收益' },
+  { key: 'holding_profit', label: '持仓收益' },
 ] as const;
 
 export type ColumnKey = (typeof ALL_COLUMNS)[number]['key'];

@@ -74,6 +74,9 @@ pub mod keys {
     /// 一次性迁移的完成标记。内部键,不对用户暴露,因而不在 `DEFAULT_SETTINGS` 里:
     /// 它必须"不存在"才能触发迁移,给它写默认值会让迁移永不执行。
     pub const GROUPS_MIGRATED: &str = "groups_migrated";
+    /// 一次性将新增持仓相关列补进老用户已保存的 `watchlist_columns` 后的标记。
+    /// 同样不在 `DEFAULT_SETTINGS` 里：迁移完成后用户手动隐藏这些列时不再强制补回。
+    pub const POSITION_COLUMNS_MIGRATED: &str = "position_columns_migrated";
 }
 
 /// 指数区默认勾选的指数(JSON 数组,顺序即顶栏展示顺序)。
@@ -82,10 +85,19 @@ pub mod keys {
 const DEFAULT_INDEX_CODES_JSON: &str =
     r#"["s_sh000001","s_sz399001","s_sz399006","s_sh000688","s_sh000698","s_sh000905","s_sh000680"]"#;
 
+/// 自选表新增的持仓相关列，与前端 `src/utils/prefs.ts` 中 `ALL_COLUMNS` 的键名保持一致。
+const POSITION_WATCHLIST_COLUMNS: &[&str] = &[
+    "cost_price",
+    "shares",
+    "market_value",
+    "today_profit",
+    "holding_profit",
+];
+
 /// 自选表默认展示的列(JSON 数组,顺序即列顺序)。
 /// 不含 `ticker_enabled` —— 行情条播报开关已收归设置页,不再是表格列。
 const DEFAULT_WATCHLIST_COLUMNS_JSON: &str =
-    r#"["code","name","price","change_pct","change","volume","turnover","turnover_rate"]"#;
+    r#"["code","name","price","change_pct","change","volume","turnover","turnover_rate","cost_price","shares","market_value","today_profit","holding_profit"]"#;
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -104,7 +116,9 @@ impl Database {
         db.migrate_watchlist_codes()?;
         db.migrate_ticker_enabled()?;
         db.migrate_watch_groups()?;
+        db.migrate_position()?;
         db.init_defaults()?;
+        db.migrate_position_columns()?;
         Ok(db)
     }
 
@@ -160,6 +174,8 @@ impl Database {
                 added_at    TEXT NOT NULL,
                 ticker_enabled INTEGER NOT NULL DEFAULT 1,
                 ticker_order INTEGER NOT NULL DEFAULT 0,
+                cost_price  REAL,
+                shares      INTEGER,
                 UNIQUE(code, market)
             );
             CREATE TABLE IF NOT EXISTS watch_groups (
@@ -352,6 +368,53 @@ impl Database {
         Ok(())
     }
 
+    /// 幂等迁移：为历史库补上持仓成本价 `cost_price` 与持仓股数 `shares` 列。
+    ///
+    /// 两列均允许 NULL：未设置持仓的自选股保持 NULL，仅当用户显式设置时才成对写入。
+    fn migrate_position(&self) -> SqliteResult<()> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        if !Self::column_exists(&conn, "watchlist", "cost_price")? {
+            conn.execute("ALTER TABLE watchlist ADD COLUMN cost_price REAL", [])?;
+            log::info!("Migration: added watchlist.cost_price");
+        }
+        if !Self::column_exists(&conn, "watchlist", "shares")? {
+            conn.execute("ALTER TABLE watchlist ADD COLUMN shares INTEGER", [])?;
+            log::info!("Migration: added watchlist.shares");
+        }
+        Ok(())
+    }
+
+    /// 一次性迁移：为老用户已保存的 `watchlist_columns` 追加新增的持仓信息与收益列。
+    ///
+    /// 老库在升级前已落盘旧版 8 列配置，`init_defaults` 不会覆盖已有键；若不迁移，
+    /// 老用户升级后在自选表中看不到持仓列。用 `position_columns_migrated` 守住只跑一次，
+    /// 之后用户在设置页隐藏或重排列序时完全尊重其选择。
+    fn migrate_position_columns(&self) -> SqliteResult<()> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        if Self::get_setting_conn(&conn, keys::POSITION_COLUMNS_MIGRATED)?.is_some() {
+            return Ok(());
+        }
+        if let Some(raw) = Self::get_setting_conn(&conn, keys::WATCHLIST_COLUMNS)? {
+            if let Ok(mut cols) = serde_json::from_str::<Vec<String>>(&raw) {
+                let mut changed = false;
+                for &col in POSITION_WATCHLIST_COLUMNS {
+                    if !cols.iter().any(|existing| existing == col) {
+                        cols.push(col.to_string());
+                        changed = true;
+                    }
+                }
+                if changed {
+                    if let Ok(updated) = serde_json::to_string(&cols) {
+                        Self::set_setting_conn(&conn, keys::WATCHLIST_COLUMNS, &updated)?;
+                        log::info!("Migration: appended position columns to watchlist_columns");
+                    }
+                }
+            }
+        }
+        Self::set_setting_conn(&conn, keys::POSITION_COLUMNS_MIGRATED, "1")?;
+        Ok(())
+    }
+
     /// 首启写入的默认设置。
     ///
     /// key 一律取自 `keys` —— 字符串字面量拼错时 `get_setting` 返回 `None`，
@@ -420,7 +483,7 @@ impl Database {
     pub fn get_watchlist(&self) -> SqliteResult<Vec<WatchItem>> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare(
-            "SELECT id, code, market, name, added_at, ticker_enabled, ticker_order
+            "SELECT id, code, market, name, added_at, ticker_enabled, ticker_order, cost_price, shares
              FROM watchlist ORDER BY id ASC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -432,6 +495,8 @@ impl Database {
                 added_at: row.get(4)?,
                 ticker_enabled: row.get(5)?,
                 ticker_order: row.get(6)?,
+                cost_price: row.get(7)?,
+                shares: row.get(8)?,
             })
         })?;
         rows.collect()
@@ -719,6 +784,47 @@ impl Database {
             )?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    // ── 持仓信息 ──
+
+    /// 设置或清除单只自选的持仓信息（成本价与持仓数）。
+    ///
+    /// 持仓归属于全局股票池上的标的：同一只股票属于多个分组时共享同一份持仓，
+    /// 删除自选时随之清除。两者必须成对出现 —— 同时为 `None` 表示清除持仓，
+    /// 同时为 `Some` 时要求成本价为有限正数、持仓数为正整数。
+    pub fn set_watch_position(
+        &self,
+        id: i64,
+        cost_price: Option<f64>,
+        shares: Option<i64>,
+    ) -> SqliteResult<()> {
+        match (cost_price, shares) {
+            (None, None) => {}
+            (Some(cost), Some(qty)) => {
+                if !cost.is_finite() || cost <= 0.0 {
+                    return Err(rusqlite::Error::InvalidParameterName(
+                        "成本价必须大于 0".into(),
+                    ));
+                }
+                if qty <= 0 {
+                    return Err(rusqlite::Error::InvalidParameterName(
+                        "持仓数必须为大于 0 的整数".into(),
+                    ));
+                }
+            }
+            _ => {
+                return Err(rusqlite::Error::InvalidParameterName(
+                    "成本价和持仓数需要同时填写".into(),
+                ));
+            }
+        }
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        conn.execute(
+            "UPDATE watchlist SET cost_price = ?1, shares = ?2 WHERE id = ?3",
+            params![cost_price, shares, id],
+        )?;
         Ok(())
     }
 
@@ -1053,6 +1159,10 @@ pub struct WatchItem {
     pub ticker_enabled: bool,
     /// 行情条轮播位次。与分组无关 —— 播报范围是跨分组的扁平列表。
     pub ticker_order: i32,
+    /// 持仓成本价（元/股）。与 `shares` 成对出现，未设置持仓时为 None。
+    pub cost_price: Option<f64>,
+    /// 持仓数（股）。与 `cost_price` 成对出现，未设置持仓时为 None。
+    pub shares: Option<i64>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -1952,13 +2062,15 @@ mod tests {
     /// 这类看起来无害的重构。
     #[test]
     fn migration_marker_is_not_a_default() {
-        assert!(
-            !Database::DEFAULT_SETTINGS
-                .iter()
-                .any(|(k, _)| *k == keys::GROUPS_MIGRATED),
-            "把 {} 写进默认值会让分组迁移永不执行",
-            keys::GROUPS_MIGRATED
-        );
+        for marker in [keys::GROUPS_MIGRATED, keys::POSITION_COLUMNS_MIGRATED] {
+            assert!(
+                !Database::DEFAULT_SETTINGS
+                    .iter()
+                    .any(|(k, _)| *k == marker),
+                "把 {} 写进默认值会让对应一次性迁移永不执行",
+                marker
+            );
+        }
     }
 
     /// 布尔型默认值必须是 "0"/"1"。
@@ -2043,7 +2155,8 @@ mod tests {
     }
 
     #[test]
-    fn default_watchlist_columns_exclude_ticker_toggle() {        let parsed: Vec<String> = serde_json::from_str(DEFAULT_WATCHLIST_COLUMNS_JSON)
+    fn default_watchlist_columns_exclude_ticker_toggle() {
+        let parsed: Vec<String> = serde_json::from_str(DEFAULT_WATCHLIST_COLUMNS_JSON)
             .expect("默认列应是合法 JSON 数组");
         assert!(
             !parsed.iter().any(|c| c == "ticker_enabled"),
@@ -2051,5 +2164,160 @@ mod tests {
         );
         assert!(parsed.contains(&"code".to_string()));
         assert!(parsed.contains(&"name".to_string()));
+        for col in POSITION_WATCHLIST_COLUMNS {
+            assert!(
+                parsed.iter().any(|c| c == col),
+                "默认列应包含持仓列 {}",
+                col
+            );
+        }
+    }
+
+    #[test]
+    fn migrate_position_columns_appends_once_and_respects_user_hiding() {
+        let dir = temp_app_dir("position-cols");
+        {
+            let conn = Connection::open(dir.join("quant-desktop.db")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO settings (key, value)
+                 VALUES ('watchlist_columns', '[\"name\",\"code\",\"price\"]');",
+            )
+            .unwrap();
+        }
+
+        // 首次打开：保留原有顺序并在末尾追加持仓列
+        {
+            let db = Database::open(dir.clone()).unwrap();
+            let cols: Vec<String> = serde_json::from_str(
+                &db.get_setting(keys::WATCHLIST_COLUMNS).unwrap().unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                cols,
+                vec![
+                    "name",
+                    "code",
+                    "price",
+                    "cost_price",
+                    "shares",
+                    "market_value",
+                    "today_profit",
+                    "holding_profit",
+                ]
+            );
+            // 用户随后隐藏掉部分持仓列并重排
+            db.set_setting(
+                keys::WATCHLIST_COLUMNS,
+                r#"["code","name","holding_profit","price"]"#,
+            )
+            .unwrap();
+        }
+
+        // 再次打开：不应重新把用户隐藏的持仓列塞回
+        {
+            let db = Database::open(dir.clone()).unwrap();
+            let cols: Vec<String> = serde_json::from_str(
+                &db.get_setting(keys::WATCHLIST_COLUMNS).unwrap().unwrap(),
+            )
+            .unwrap();
+            assert_eq!(cols, vec!["code", "name", "holding_profit", "price"]);
+        }
+
+        std::fs::remove_dir_all(&dir).expect("临时测试目录应可清理");
+    }
+
+    // ── 持仓信息 ──
+
+    #[test]
+    fn set_watch_position_persists_updates_and_clears() {
+        let dir = temp_app_dir("position");
+        let id = {
+            let db = Database::open(dir.clone()).unwrap();
+            let gid = db.get_watchlist_snapshot().unwrap().default_group_id;
+            db.add_watch("sh600519", "CN", "贵州茅台", &[gid]).unwrap();
+            let id = watch_id_of(&db, "sh600519");
+
+            let initial = &db.get_watchlist().unwrap()[0];
+            assert_eq!(initial.cost_price, None);
+            assert_eq!(initial.shares, None);
+
+            db.set_watch_position(id, Some(1250.345), Some(200)).unwrap();
+            id
+        };
+
+        // 重开确认持仓落盘且跨迁移保留
+        let db = Database::open(dir.clone()).unwrap();
+        let saved = &db.get_watchlist().unwrap()[0];
+        assert_eq!(saved.id, id);
+        assert_eq!(saved.cost_price, Some(1250.345));
+        assert_eq!(saved.shares, Some(200));
+
+        // 覆盖更新
+        db.set_watch_position(id, Some(1300.0), Some(300)).unwrap();
+        let updated = &db.get_watchlist().unwrap()[0];
+        assert_eq!(updated.cost_price, Some(1300.0));
+        assert_eq!(updated.shares, Some(300));
+
+        // 清除持仓
+        db.set_watch_position(id, None, None).unwrap();
+        let cleared = &db.get_watchlist().unwrap()[0];
+        assert_eq!(cleared.cost_price, None);
+        assert_eq!(cleared.shares, None);
+
+        drop(db);
+        std::fs::remove_dir_all(&dir).expect("临时测试目录应可清理");
+    }
+
+    #[test]
+    fn set_watch_position_rejects_invalid_values() {
+        let dir = temp_app_dir("position-invalid");
+        let db = Database::open(dir.clone()).unwrap();
+        let gid = db.get_watchlist_snapshot().unwrap().default_group_id;
+        db.add_watch("sh600519", "CN", "贵州茅台", &[gid]).unwrap();
+        let id = watch_id_of(&db, "sh600519");
+
+        // 只填一边
+        assert!(db.set_watch_position(id, Some(10.0), None).is_err());
+        assert!(db.set_watch_position(id, None, Some(100)).is_err());
+        // 非正成本价或非有限浮点
+        assert!(db.set_watch_position(id, Some(0.0), Some(100)).is_err());
+        assert!(db.set_watch_position(id, Some(-5.0), Some(100)).is_err());
+        assert!(db.set_watch_position(id, Some(f64::NAN), Some(100)).is_err());
+        assert!(db.set_watch_position(id, Some(f64::INFINITY), Some(100)).is_err());
+        // 非正股数
+        assert!(db.set_watch_position(id, Some(10.0), Some(0)).is_err());
+        assert!(db.set_watch_position(id, Some(10.0), Some(-100)).is_err());
+
+        // 失败写入不应留下脏数据
+        let item = &db.get_watchlist().unwrap()[0];
+        assert_eq!(item.cost_price, None);
+        assert_eq!(item.shares, None);
+
+        drop(db);
+        std::fs::remove_dir_all(&dir).expect("临时测试目录应可清理");
+    }
+
+    #[test]
+    fn legacy_db_migrates_position_columns_as_null() {
+        let dir = temp_app_dir("position-legacy");
+        seed_legacy_db(&dir);
+
+        let db = Database::open(dir.clone()).unwrap();
+        let items = db.get_watchlist().unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|i| i.cost_price.is_none() && i.shares.is_none()));
+
+        // 加入其它分组不应抹掉已有持仓
+        let g2 = db.add_watch_group("持仓").unwrap().id;
+        db.set_watch_position(items[0].id, Some(15.25), Some(500)).unwrap();
+        db.add_watch(&items[0].code, &items[0].market, &items[0].name, &[g2]).unwrap();
+        let after = db.get_watchlist().unwrap();
+        let target = after.iter().find(|i| i.id == items[0].id).unwrap();
+        assert_eq!(target.cost_price, Some(15.25));
+        assert_eq!(target.shares, Some(500));
+
+        drop(db);
+        std::fs::remove_dir_all(&dir).expect("临时测试目录应可清理");
     }
 }
