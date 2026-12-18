@@ -14,6 +14,7 @@
     "msix:icons": "node scripts/msix-icons.mjs",
     "tauri": "tauri",
     "tauri:build": "node scripts/build.mjs",
+    "dev:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-win.ps1",
     "build:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-win.ps1"
   },
   "dependencies": {
